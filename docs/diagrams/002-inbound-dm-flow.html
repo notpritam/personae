@@ -1,0 +1,215 @@
+<h2>Inbound DM flow — end to end</h2>
+<p class="subtitle">What happens when a real Instagram user sends a DM to your avatar. This is the canonical "reply" pipeline — same shape works for Telegram, X, Gmail later.</p>
+
+<div class="section">
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; overflow-x: auto;">
+    <svg viewBox="0 0 760 1180" style="width: 100%; height: auto; max-height: 1100px; font-family: system-ui;">
+      <defs>
+        <marker id="arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#86868b" />
+        </marker>
+        <marker id="arrG" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#34c759" />
+        </marker>
+        <marker id="arrR" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#ff3b30" />
+        </marker>
+      </defs>
+
+      <!-- Step 1: Trigger -->
+      <g>
+        <rect x="240" y="10" width="280" height="60" rx="10" fill="#E1306C" />
+        <text x="380" y="35" text-anchor="middle" fill="white" font-size="13" font-weight="700">① New DM detected on Instagram</text>
+        <text x="380" y="55" text-anchor="middle" fill="white" font-size="11" opacity="0.9">@user447 → @maya_underscore: "are you up babe"</text>
+      </g>
+      <line x1="380" y1="70" x2="380" y2="100" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 2: Identity lookup -->
+      <g>
+        <rect x="200" y="105" width="360" height="65" rx="8" fill="var(--accent)" opacity="0.12" stroke="var(--accent)" stroke-width="1.5" />
+        <text x="380" y="128" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">② Identity lookup</text>
+        <text x="380" y="148" text-anchor="middle" fill="var(--text-secondary)" font-size="11">read identity_map.jsonl</text>
+        <text x="380" y="163" text-anchor="middle" fill="var(--text-secondary)" font-size="11">key = ("instagram", "@user447") → person_id?</text>
+      </g>
+      <line x1="380" y1="170" x2="380" y2="195" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 3: Decision diamond - person known? -->
+      <g>
+        <polygon points="380,200 480,250 380,300 280,250" fill="#ff9f0a" opacity="0.15" stroke="#ff9f0a" stroke-width="1.5" />
+        <text x="380" y="247" text-anchor="middle" fill="#ff9f0a" font-size="13" font-weight="700">③ Person</text>
+        <text x="380" y="263" text-anchor="middle" fill="#ff9f0a" font-size="13" font-weight="700">known?</text>
+      </g>
+
+      <!-- Branch: NO -->
+      <line x1="280" y1="250" x2="100" y2="250" stroke="#86868b" stroke-width="2" />
+      <text x="190" y="242" text-anchor="middle" fill="var(--text-tertiary)" font-size="10">no — new person</text>
+      <line x1="100" y1="250" x2="100" y2="320" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+      <g>
+        <rect x="20" y="325" width="160" height="55" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1" />
+        <text x="100" y="348" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="600">create person_a3f9</text>
+        <text x="100" y="365" text-anchor="middle" fill="var(--text-secondary)" font-size="10">+ identities.json entry</text>
+      </g>
+      <path d="M 100 380 L 100 410 L 380 410" stroke="#86868b" stroke-width="2" fill="none" />
+
+      <!-- Branch: YES -->
+      <line x1="480" y1="250" x2="660" y2="250" stroke="#86868b" stroke-width="2" />
+      <text x="570" y="242" text-anchor="middle" fill="var(--text-tertiary)" font-size="10">yes — known</text>
+      <line x1="660" y1="250" x2="660" y2="320" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+      <g>
+        <rect x="580" y="325" width="160" height="55" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1" />
+        <text x="660" y="348" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="600">load people/&lt;id&gt;/</text>
+        <text x="660" y="365" text-anchor="middle" fill="var(--text-secondary)" font-size="10">facts/likes/boundaries/timeline</text>
+      </g>
+      <path d="M 660 380 L 660 410 L 380 410" stroke="#86868b" stroke-width="2" fill="none" />
+
+      <!-- Continue down at 380 -->
+      <line x1="380" y1="410" x2="380" y2="430" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 4: Load platform context -->
+      <g>
+        <rect x="180" y="435" width="400" height="65" rx="8" fill="var(--accent)" opacity="0.12" stroke="var(--accent)" stroke-width="1.5" />
+        <text x="380" y="458" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">④ Load platform-specific context</text>
+        <text x="380" y="478" text-anchor="middle" fill="var(--text-secondary)" font-size="11">platforms/instagram/user447/state.json</text>
+        <text x="380" y="493" text-anchor="middle" fill="var(--text-secondary)" font-size="11">+ tail -n 10 chat.jsonl (last 10 messages)</text>
+      </g>
+      <line x1="380" y1="500" x2="380" y2="525" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 5: Build prompt context -->
+      <g>
+        <rect x="120" y="530" width="520" height="80" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="380" y="552" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">⑤ Build generation context</text>
+        <text x="380" y="572" text-anchor="middle" fill="var(--text-secondary)" font-size="11">SYSTEM: persona.md + voice.md + forbidden topics</text>
+        <text x="380" y="588" text-anchor="middle" fill="var(--text-secondary)" font-size="11">SYSTEM: facts.md + likes.md + dislikes.md + boundaries.md</text>
+        <text x="380" y="604" text-anchor="middle" fill="var(--text-secondary)" font-size="11">USER: last 10 messages + new message "are you up babe"</text>
+      </g>
+      <line x1="380" y1="610" x2="380" y2="640" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 6: Claude generation -->
+      <g>
+        <rect x="200" y="645" width="360" height="65" rx="8" fill="#34c759" opacity="0.15" stroke="#34c759" stroke-width="1.5" />
+        <text x="380" y="668" text-anchor="middle" fill="#1d8038" font-size="13" font-weight="700">⑥ Claude generates reply + extracts facts</text>
+        <text x="380" y="688" text-anchor="middle" fill="var(--text-secondary)" font-size="11">reply: "heyy babe just woke up 🥺"</text>
+        <text x="380" y="703" text-anchor="middle" fill="var(--text-secondary)" font-size="11">extracted_facts: [] (none new this turn)</text>
+      </g>
+      <line x1="380" y1="710" x2="380" y2="735" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 7: Voice rules check -->
+      <g>
+        <rect x="220" y="740" width="320" height="55" rx="8" fill="#ff9f0a" opacity="0.15" stroke="#ff9f0a" stroke-width="1.5" />
+        <text x="380" y="762" text-anchor="middle" fill="#a86402" font-size="13" font-weight="700">⑦ Voice rules check (regex + counts)</text>
+        <text x="380" y="780" text-anchor="middle" fill="var(--text-secondary)" font-size="11">lowercase ✓ · no period ✓ · ≤3 emojis ✓ · banned phrases ✓</text>
+      </g>
+      <line x1="380" y1="795" x2="380" y2="820" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 8: Disclosure middleware -->
+      <g>
+        <rect x="220" y="825" width="320" height="50" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1" stroke-dasharray="4 3" />
+        <text x="380" y="846" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="600">⑧ Disclosure middleware</text>
+        <text x="380" y="863" text-anchor="middle" fill="var(--text-tertiary)" font-size="10">v1: no-op for DMs (bio already discloses) · v2: first-DM disclosure line</text>
+      </g>
+      <line x1="380" y1="875" x2="380" y2="900" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+
+      <!-- Step 9: HIL gate decision -->
+      <g>
+        <polygon points="380,905 490,955 380,1005 270,955" fill="var(--accent)" opacity="0.12" stroke="var(--accent)" stroke-width="1.5" />
+        <text x="380" y="950" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">⑨ Human-in-loop</text>
+        <text x="380" y="966" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">ON?</text>
+      </g>
+      <line x1="270" y1="955" x2="120" y2="955" stroke="#34c759" stroke-width="2" marker-end="url(#arrG)" />
+      <text x="195" y="947" text-anchor="middle" fill="#34c759" font-size="10" font-weight="600">yes (default)</text>
+      <line x1="490" y1="955" x2="640" y2="955" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+      <text x="565" y="947" text-anchor="middle" fill="var(--text-tertiary)" font-size="10">no (auto)</text>
+
+      <!-- Step 10a: HIL queue -->
+      <g>
+        <rect x="20" y="980" width="200" height="55" rx="8" fill="#34c759" opacity="0.15" stroke="#34c759" stroke-width="1.5" />
+        <text x="120" y="1003" text-anchor="middle" fill="#1d8038" font-size="11" font-weight="700">queue draft in dashboard</text>
+        <text x="120" y="1019" text-anchor="middle" fill="var(--text-secondary)" font-size="10">wait for Approve/Edit/Skip</text>
+      </g>
+      <path d="M 120 1035 L 120 1065 L 380 1065" stroke="#34c759" stroke-width="2" fill="none" />
+
+      <!-- Step 10b: Auto send -->
+      <g>
+        <rect x="540" y="980" width="200" height="55" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1" />
+        <text x="640" y="1003" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="600">send immediately</text>
+        <text x="640" y="1019" text-anchor="middle" fill="var(--text-secondary)" font-size="10">(after ~50 reviewed runs)</text>
+      </g>
+      <path d="M 640 1035 L 640 1065 L 380 1065" stroke="#86868b" stroke-width="2" fill="none" />
+
+      <!-- Step 11: Send via Playwright -->
+      <line x1="380" y1="1065" x2="380" y2="1085" stroke="#86868b" stroke-width="2" marker-end="url(#arr)" />
+      <g>
+        <rect x="200" y="1090" width="360" height="50" rx="8" fill="#E1306C" opacity="0.85" />
+        <text x="380" y="1112" text-anchor="middle" fill="white" font-size="13" font-weight="700">⑪ Send via Playwright IG tool</text>
+        <text x="380" y="1130" text-anchor="middle" fill="white" font-size="11" opacity="0.9">snapshot → find DM thread → fill input → click send</text>
+      </g>
+
+      <!-- Background tasks indicator (rightside) -->
+      <g>
+        <rect x="600" y="1090" width="150" height="80" rx="8" fill="none" stroke="var(--text-tertiary)" stroke-width="1" stroke-dasharray="3 3" />
+        <text x="675" y="1108" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-weight="600">⑫ Background tasks</text>
+        <text x="675" y="1124" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">→ append chat.jsonl</text>
+        <text x="675" y="1138" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">→ update state.json</text>
+        <text x="675" y="1152" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">→ update identity_map</text>
+        <text x="675" y="1166" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">→ audit_log entry</text>
+      </g>
+      <line x1="560" y1="1115" x2="600" y2="1130" stroke="var(--text-tertiary)" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arr)" />
+
+    </svg>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Step-by-step (matching the diagram)</h3>
+  <ol style="line-height: 1.8;">
+    <li><strong>New DM detected</strong> — Inbox poller (every 30s) sees a new thread message via Playwright.</li>
+    <li><strong>Identity lookup</strong> — Read <code>identity_map.jsonl</code>, look up <code>("instagram", "@user447")</code>.</li>
+    <li><strong>Decision: person known?</strong> — Branches the flow.</li>
+    <li><strong>Load platform-specific context</strong> — IG-specific state + last 10 messages of this thread.</li>
+    <li><strong>Build generation context</strong> — Persona + voice rules + person facts/likes/dislikes/boundaries + chat history.</li>
+    <li><strong>Claude generates reply + extracts facts</strong> — Single API call returns both.</li>
+    <li><strong>Voice rules check</strong> — Deterministic regex/count enforcement. Fail → regenerate once. Fail twice → escalate to human-in-loop queue.</li>
+    <li><strong>Disclosure middleware</strong> — In v1 this is a no-op for DMs (bio already discloses). v2 will inject "first contact" disclosure on net-new conversations.</li>
+    <li><strong>Decision: human-in-loop ON?</strong> — Default ON. Operator approves/edits/skips before send.</li>
+    <li><strong>Queue or auto-send</strong> — HIL queue OR send immediately based on the toggle.</li>
+    <li><strong>Send via Playwright</strong> — Browser snapshot, locate DM thread by ARIA ref, fill input, click send.</li>
+    <li><strong>Background tasks (after send)</strong> — Append <code>chat.jsonl</code>, update <code>state.json</code> + <code>identity_map.jsonl</code>, append new facts to <code>people/&lt;id&gt;/facts.md</code> + <code>timeline.md</code>, write audit log row.</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Approve this flow, or change it?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve as shown</h3>
+        <p>This is the inbound DM pipeline. Lock it and move to the outbound (scheduled-post) flow.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="variations" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Show me variations on this flow</h3>
+        <p>I'll push 2-3 alternative orderings (e.g., voice rules check before vs after generation, fact extraction sync vs async, different HIL strategies) and you pick.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="change-step" onclick="toggleSelect(this)">
+      <div class="letter">✎</div>
+      <div class="content">
+        <h3>I want to change a specific step</h3>
+        <p>Click this and tell me which step number in the terminal — I'll redraw with your change.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="add-platforms" onclick="toggleSelect(this)">
+      <div class="letter">+</div>
+      <div class="content">
+        <h3>Show the same flow for Telegram / X / Gmail</h3>
+        <p>The pipeline is identical — only step 1 (poll source) and step 11 (send tool) change per platform. I can render those side-by-side if you want to see the parallelism.</p>
+      </div>
+    </div>
+  </div>
+</div>

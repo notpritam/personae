@@ -1,0 +1,113 @@
+# Brainstorm State
+
+Running state of the design. Updated each session as decisions land. The latest entry is the current truth.
+
+**Started:** 2026-05-03
+**Current phase:** Brainstorming (per `superpowers:brainstorming` skill)
+**Next phase:** Write parent spec → write per-subsystem specs → write implementation plan
+
+---
+
+## Locked decisions (chronological)
+
+Each decision links to the discussion notes that justify it. If a decision conflicts with a later one, the later one wins and the earlier one gets a `~~strikethrough~~` and a "superseded by" note.
+
+### Strategy
+
+| # | Decision | Notes |
+|---|---|---|
+| 1 | **Local installable tool, free open-source, MIT license** — not SaaS. Each user runs it on their own machine. | Eliminates multi-tenant complexity, T&S burden, infra cost. User-IP-per-avatar protects against IG mass-bans. Distribution model = OpenClaw-style. |
+| 2 | **SFW only.** Commercial-API stack (Stripe, Anthropic, ElevenLabs, Replicate/fal). | Adult content is impossible without self-hosting *every* layer. Stripe + Anthropic + Vercel won't carry it. SFW path = fastest, smallest compliance surface. |
+| 3 | **Standalone build** — borrow OpenClaw patterns, no runtime dependency. | OpenClaw is horizontal (general assistant). We are vertical (IG persona orchestrator). Their abstractions don't fit our control-plane UI. |
+| 4 | **Disclosure is mandatory and non-disableable in v1.** | v1 disclosure = bio prefix `🤖 AI \| <tagline>` + caption hashtag `#AIgenerated`. Five lines of code. Heavy disclosure (C2PA, image watermark, voice tone, first-DM line) deferred to v2. Without disclosure this is the fraud tool — not negotiable. |
+
+### Tech stack
+
+| # | Decision | Notes |
+|---|---|---|
+| 5 | **TypeScript + Node 22+** | Best Playwright/ElevenLabs/Anthropic SDK ecosystem. Frontend & backend share types. |
+| 6 | **pnpm workspace monorepo** | Validated by OpenClaw's same choice at scale. |
+| 7 | **React 19 + Vite** (frontend) | User preference. Modern, fast dev loop. |
+| 8 | **Hono** (backend) on `localhost:7878` (port TBC) | Lightweight, lifts to any host, fast. |
+| 9 | **SQLite + Drizzle ORM** | Local-first; same schema runs on Postgres if we ever ship a hosted variant. |
+| 10 | **Playwright (Chromium)** for browser automation | Per-avatar managed profile, isolated from user's real Chrome. Snapshot-ref actions, not CSS selectors (lesson from a decade of dead IG-automation tools). |
+| 11 | **Three-tier distribution:** `curl install.sh` + `npm i -g personae` + signed macOS app | Same playbook as OpenClaw. Daemon registered via launchd/systemd/Task Scheduler. |
+
+### Data model
+
+| # | Decision | Notes |
+|---|---|---|
+| 12 | **Per-avatar workspace** at `~/.personae/avatars/<name>/` containing `persona.md`, `voice.md`, `flux.md`, `playwright-profile/`, `assets/`. | Markdown for human-editable agent definitions, mirrors OpenClaw's pattern. |
+| 13 | **Cross-platform identity = person-first hybrid model.** Per-platform chat folders + `identity_map.jsonl` + `people/<person_id>/` for shared facts/likes/boundaries/timeline. | Diagram: `docs/diagrams/001-identity-model.html`. Avoids treating same human as multiple users when they switch IG → TG → Gmail. |
+| 14 | **Per-user folder schema** (under `platforms/<platform>/<handle>/` and `people/<person_id>/`): `state.json`, `chat.jsonl`, `facts.md`, `likes.md`, `dislikes.md`, `boundaries.md`, `timeline.md`. | Two-tier: `_index.jsonl` for fast scans, folder for deep context. |
+| 15 | **Linking mechanisms in v1:** self-disclosure detection + manual merge in dashboard. Fuzzy match + email match deferred to v2. | Hard rule: never auto-merge silently — operator-confirmed only. |
+| 16 | **Explicitly excluded from data model:** `lifetime_spend`, `tip_triggers`, `vulnerabilities`, gated nicknames (e.g. `"daddy" only after $50 tip`). | These are manipulation primitives from the source blog. Not building them. The fact extractor's prompt explicitly excludes "perceived vulnerabilities" and "spending behavior." |
+
+### Behavior
+
+| # | Decision | Notes |
+|---|---|---|
+| 17 | **Two canonical flows in v1:** inbound DM, scheduled outbound post. | Comments, mentions, reels, lives, stories with polls = v2. |
+| 18 | **12-step inbound DM pipeline** — see `docs/diagrams/002-inbound-dm-flow.html`. | Identity lookup is step 1 (uses decision #13). |
+| 19 | **Voice rules enforcer** — deterministic regex/count check on every Claude output. | ~30 LoC. Catches drift cheaply. Fail once → regenerate. Fail twice → escalate to HIL queue. |
+| 20 | **Human-in-loop default ON for v1.** Every outbound message/post sits in a dashboard inbox until operator clicks Approve/Edit/Skip. Per-avatar `auto_send` toggle once operator has reviewed ~50 actions. | Slower, hand-approved cadence reads more human (anti-ban property). |
+| 21 | **Fact extraction is additive and explicit.** Same Claude call that generates the reply also returns a JSON of new facts. Background "cold summarizer" job runs daily to update `likes.md` / `dislikes.md` / `timeline.md` from accumulated `chat.jsonl`. | Old facts never overwritten. User can edit/delete via dashboard. |
+
+### Architecture
+
+| # | Decision | Notes |
+|---|---|---|
+| 22 | **One Node process** for backend + all 6 core services. Not microservices. Crisp module boundaries inside one process. | v1 doesn't need split processes. Each subsystem is one TS package in the pnpm workspace. |
+| 23 | **The 6 subsystems:** Persona Studio · Memory Store · Generation Layer · Platform Connector · Orchestrator/Scheduler · Disclosure Middleware. Plus the Control Plane UI. | Each gets its own package and its own design sub-spec when we drill in. |
+
+---
+
+## Open decisions / questions
+
+| Open | Working assumption | Pending |
+|---|---|---|
+| Tool name | `personae` | User to confirm or rename |
+| Backend port | `7878` (avoids 3000/8080 collisions) | User to confirm |
+| Folder name `users/` vs `brain/` | `users/` (clearer) | User to confirm |
+| Outbound scheduled-post flow | Mirrors DM flow with different gen prompts and IG verb | Visual diagram next |
+| Architecture overview SVG (high-level boxes/arrows) | — | Visual pending |
+| Avatar wizard UI mockups | 6 steps as described in Section 3 | Visual pending |
+| Dashboard mockup | Per Section 3 ascii | Visual pending |
+| Build phases (week-by-week) | 5–6 weeks as previously sketched | Lock during plan-writing phase |
+| MVP success criterion | "1 avatar runs autonomously on IG for 7 days under HIL=ON, no off-character output, no policy violations" | User to confirm |
+
+---
+
+## Diagrams
+
+Visual artifacts produced during brainstorming. Each is a self-contained HTML file with an embedded SVG and explanation. Open in any browser.
+
+| # | File | Topic | Status |
+|---|---|---|---|
+| 001 | [identity-model.html](diagrams/001-identity-model.html) | Cross-platform user identity (person-first hybrid model) | Approved |
+| 002 | [inbound-dm-flow.html](diagrams/002-inbound-dm-flow.html) | 12-step inbound DM pipeline | Approved |
+
+---
+
+## Hard redlines (will not be crossed regardless of feature requests)
+
+These are the lines that distinguish this tool from the OnlyFans-fraud playbook in the source blog. Any feature request that crosses one of these gets refused:
+
+1. **Disclosure cannot be disabled.** No flag, no "trust mode," no per-avatar override. Bio prefix + caption hashtag in v1; full disclosure layer in v2.
+2. **No money / spend tracking per user.** No `lifetime_spend`, `tip_amount`, `revenue_per_fan`, or any field that implies extraction tracking.
+3. **No vulnerability mapping.** `boundaries.md` is for *respecting* boundaries the user has stated. It is not a "where they can be pressed" map. Fact extractor's prompt explicitly excludes perceived vulnerabilities.
+4. **No nickname or behavior gating on monetary actions.** Catchphrases ("babe", "daddy") are voice rules, not gated rewards.
+5. **No "pretend not to be AI" affordance.** If asked "are you AI," the avatar must answer honestly. There will not be a "deflect" mode.
+6. **Operator-confirmed identity merges only.** No silent auto-merging across platforms — incorrect merges corrupt persistent identity. Always asks the operator.
+
+---
+
+## How this doc gets maintained
+
+After each brainstorm session that produces a new decision:
+
+1. Append the decision to the appropriate table above.
+2. If a previous decision is overturned, strike through the old one and add a "superseded by #N" note.
+3. If a new diagram is produced, copy it to `docs/diagrams/` and add a row.
+4. Move closed items out of "Open decisions / questions."
+5. Commit with a message like `brainstorm: lock decision #N — <topic>`.
