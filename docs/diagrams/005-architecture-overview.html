@@ -1,0 +1,257 @@
+<h2>Architecture overview — the 6 subsystems and how they wire</h2>
+<p class="subtitle">Layered architecture. Each layer depends only on the one below it. Inside the domain layer, six subsystems with explicit call directions — no circular dependencies.</p>
+
+<div class="section">
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; overflow-x: auto;">
+    <svg viewBox="0 0 880 880" style="width: 100%; height: auto; max-height: 880px; font-family: system-ui;">
+      <defs>
+        <marker id="a-arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#86868b" />
+        </marker>
+        <marker id="a-arrA" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="var(--accent)" />
+        </marker>
+      </defs>
+
+      <!-- LAYER 1: FRONTEND -->
+      <g>
+        <rect x="40" y="20" width="800" height="80" rx="12" fill="#5856d6" opacity="0.10" stroke="#5856d6" stroke-width="2" />
+        <text x="60" y="44" fill="#5856d6" font-size="11" font-weight="700" letter-spacing="1">LAYER 1 — FRONTEND</text>
+        <text x="60" y="62" fill="var(--text-primary)" font-size="13" font-weight="600">React 19 + Vite · localhost:7878</text>
+        <text x="60" y="80" fill="var(--text-secondary)" font-size="11">control plane UI · avatar wizards · inbox · calendar · audit log · kill switches</text>
+      </g>
+
+      <!-- arrow down -->
+      <line x1="440" y1="100" x2="440" y2="125" stroke="#86868b" stroke-width="2" marker-end="url(#a-arr)" />
+      <text x="455" y="116" fill="var(--text-secondary)" font-size="10">HTTP + SSE</text>
+
+      <!-- LAYER 2: API -->
+      <g>
+        <rect x="40" y="130" width="800" height="60" rx="12" fill="var(--accent)" opacity="0.10" stroke="var(--accent)" stroke-width="2" />
+        <text x="60" y="154" fill="var(--accent)" font-size="11" font-weight="700" letter-spacing="1">LAYER 2 — API</text>
+        <text x="60" y="172" fill="var(--text-primary)" font-size="13" font-weight="600">Hono routes · thin handlers · validation · auth (none in v1, single user)</text>
+      </g>
+
+      <line x1="440" y1="190" x2="440" y2="215" stroke="#86868b" stroke-width="2" marker-end="url(#a-arr)" />
+
+      <!-- LAYER 3: DOMAIN SERVICES (the 6 subsystems) -->
+      <g>
+        <rect x="40" y="220" width="800" height="430" rx="14" fill="#34c759" opacity="0.06" stroke="#34c759" stroke-width="2" />
+        <text x="60" y="244" fill="#1d8038" font-size="11" font-weight="700" letter-spacing="1">LAYER 3 — DOMAIN SERVICES (6 subsystems)</text>
+        <text x="60" y="260" fill="var(--text-secondary)" font-size="10" font-style="italic">Each is one TS package in the pnpm workspace · imports adapters, never reverse</text>
+
+        <!-- Persona Studio -->
+        <g>
+          <rect x="70" y="285" width="200" height="80" rx="8" fill="var(--bg-secondary)" stroke="#34c759" stroke-width="1.5" />
+          <text x="170" y="308" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">① Persona Studio</text>
+          <text x="170" y="328" text-anchor="middle" fill="var(--text-secondary)" font-size="10">CRUD on persona/voice/flux.md</text>
+          <text x="170" y="343" text-anchor="middle" fill="var(--text-secondary)" font-size="10">templates · validation</text>
+          <text x="170" y="358" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">@personae/persona</text>
+        </g>
+
+        <!-- Memory Store -->
+        <g>
+          <rect x="320" y="285" width="220" height="80" rx="8" fill="var(--bg-secondary)" stroke="#34c759" stroke-width="1.5" />
+          <text x="430" y="308" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">② Memory Store</text>
+          <text x="430" y="328" text-anchor="middle" fill="var(--text-secondary)" font-size="10">identity_map + people/ + platforms/</text>
+          <text x="430" y="343" text-anchor="middle" fill="var(--text-secondary)" font-size="10">facts.md · likes.md · timeline.md</text>
+          <text x="430" y="358" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">@personae/memory</text>
+        </g>
+
+        <!-- Generation Layer -->
+        <g>
+          <rect x="590" y="285" width="220" height="80" rx="8" fill="var(--bg-secondary)" stroke="#34c759" stroke-width="1.5" />
+          <text x="700" y="308" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">③ Generation</text>
+          <text x="700" y="328" text-anchor="middle" fill="var(--text-secondary)" font-size="10">Claude reply · Flux image</text>
+          <text x="700" y="343" text-anchor="middle" fill="var(--text-secondary)" font-size="10">ElevenLabs voice · voice rules</text>
+          <text x="700" y="358" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">@personae/generation</text>
+        </g>
+
+        <!-- Orchestrator -->
+        <g>
+          <rect x="320" y="395" width="220" height="80" rx="8" fill="#34c759" opacity="0.20" stroke="#34c759" stroke-width="2.5" />
+          <text x="430" y="418" text-anchor="middle" fill="#1d8038" font-size="13" font-weight="700">④ Orchestrator</text>
+          <text x="430" y="437" text-anchor="middle" fill="var(--text-secondary)" font-size="10">scheduler · tick loop</text>
+          <text x="430" y="452" text-anchor="middle" fill="var(--text-secondary)" font-size="10">action chooser · HIL gate</text>
+          <text x="430" y="467" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">@personae/orchestrator</text>
+        </g>
+
+        <!-- Disclosure Middleware -->
+        <g>
+          <rect x="70" y="395" width="200" height="80" rx="8" fill="var(--selected-bg)" stroke="var(--selected-border)" stroke-width="2" />
+          <text x="170" y="418" text-anchor="middle" fill="var(--selected-border)" font-size="12" font-weight="700">⑤ Disclosure</text>
+          <text x="170" y="437" text-anchor="middle" fill="var(--text-secondary)" font-size="10">caption hashtag · bio prefix</text>
+          <text x="170" y="452" text-anchor="middle" fill="var(--text-secondary)" font-size="10">non-disableable middleware</text>
+          <text x="170" y="467" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">@personae/disclosure</text>
+        </g>
+
+        <!-- Platform Connector -->
+        <g>
+          <rect x="590" y="395" width="220" height="80" rx="8" fill="var(--bg-secondary)" stroke="#34c759" stroke-width="1.5" />
+          <text x="700" y="418" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">⑥ Platform Connector</text>
+          <text x="700" y="437" text-anchor="middle" fill="var(--text-secondary)" font-size="10">Instagram via Playwright (v1)</text>
+          <text x="700" y="452" text-anchor="middle" fill="var(--text-secondary)" font-size="10">Telegram · X · Gmail (v2+)</text>
+          <text x="700" y="467" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">@personae/platforms</text>
+        </g>
+
+        <!-- Internal arrows: who calls whom -->
+        <g stroke="#86868b" stroke-width="1.8" fill="none">
+          <!-- Orchestrator → all others -->
+          <path d="M 370 395 L 220 365" marker-end="url(#a-arr)" />
+          <path d="M 430 395 L 430 365" marker-end="url(#a-arr)" />
+          <path d="M 490 395 L 660 365" marker-end="url(#a-arr)" />
+          <path d="M 320 435 L 270 435" marker-end="url(#a-arr)" />
+          <path d="M 540 435 L 590 435" marker-end="url(#a-arr)" />
+
+          <!-- Generation → Memory (read fan context) -->
+          <path d="M 590 320 L 540 320" stroke-dasharray="3 2" />
+          <path d="M 590 340 L 540 340" stroke-dasharray="3 2" marker-end="url(#a-arr)" />
+
+          <!-- Disclosure → (caption mutated, no other deps) -->
+          <!-- Memory ← Persona (read avatar config) -->
+          <path d="M 270 320 L 320 320" marker-end="url(#a-arr)" />
+        </g>
+
+        <!-- Notes within layer -->
+        <text x="60" y="510" fill="var(--text-secondary)" font-size="10" font-style="italic">Call direction: Orchestrator (④) coordinates the others. Generation reads Memory. Persona feeds Memory the avatar config.</text>
+        <text x="60" y="525" fill="var(--text-secondary)" font-size="10" font-style="italic">Disclosure is leaf — has no dependencies, gets called as a middleware in the send pipeline.</text>
+        <text x="60" y="540" fill="var(--text-secondary)" font-size="10" font-style="italic">Platform Connector is leaf on the other side — it talks to the outside world.</text>
+
+        <!-- Internal loops indicator -->
+        <g>
+          <rect x="60" y="555" width="760" height="80" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 2" />
+          <text x="80" y="578" fill="var(--text-primary)" font-size="11" font-weight="600">Internal loops (live inside Orchestrator):</text>
+          <text x="80" y="598" fill="var(--text-secondary)" font-size="10">▸ tick(30s) — claim due actions, run them</text>
+          <text x="80" y="613" fill="var(--text-secondary)" font-size="10">▸ pollInbox(30s) — per-active-avatar IG inbox check, identity-resolve, generate, send</text>
+          <text x="80" y="628" fill="var(--text-secondary)" font-size="10">▸ summarizeDaily(24h) — consolidate chat.jsonl → likes/dislikes/timeline.md per person</text>
+        </g>
+      </g>
+
+      <line x1="440" y1="650" x2="440" y2="675" stroke="#86868b" stroke-width="2" marker-end="url(#a-arr)" />
+
+      <!-- LAYER 4: ADAPTERS -->
+      <g>
+        <rect x="40" y="680" width="800" height="80" rx="12" fill="#ff9f0a" opacity="0.10" stroke="#ff9f0a" stroke-width="2" />
+        <text x="60" y="704" fill="#a86402" font-size="11" font-weight="700" letter-spacing="1">LAYER 4 — ADAPTERS</text>
+        <text x="60" y="722" fill="var(--text-primary)" font-size="12">Anthropic SDK · ElevenLabs SDK · Replicate / fal.ai SDK · Playwright · Drizzle ORM · node:fs</text>
+        <text x="60" y="740" fill="var(--text-secondary)" font-size="10">thin wrappers — domain services depend on adapter <em>interfaces</em>, never on the SDKs directly</text>
+      </g>
+
+      <line x1="440" y1="760" x2="440" y2="785" stroke="#86868b" stroke-width="2" marker-end="url(#a-arr)" />
+
+      <!-- LAYER 5: EXTERNAL -->
+      <g>
+        <rect x="40" y="790" width="800" height="80" rx="12" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="2" />
+        <text x="60" y="813" fill="var(--text-primary)" font-size="11" font-weight="700" letter-spacing="1">LAYER 5 — EXTERNAL</text>
+        <text x="60" y="833" fill="var(--text-primary)" font-size="12">Anthropic API · ElevenLabs API · Replicate / fal.ai API · Instagram (via browser)</text>
+        <text x="60" y="851" fill="var(--text-secondary)" font-size="10">+ filesystem (~/.personae/) + SQLite (~/.personae/db.sqlite) + OS daemon</text>
+      </g>
+
+    </svg>
+  </div>
+</div>
+
+<div class="section">
+  <h3>The dependency rule</h3>
+  <p>Each layer can only call <em>downward</em>. The frontend talks to the API. The API talks to domain services. Domain services talk to adapters. Adapters talk to the outside world. <strong>Never the reverse.</strong></p>
+  <p style="margin-top: 0.5rem;">This is what makes the whole thing testable: any subsystem can be exercised against fake adapters (in-memory SQLite, recorded Anthropic responses, headless Playwright with a stub IG page) without touching the network.</p>
+</div>
+
+<div class="section">
+  <h3>The 6 subsystem packages — concrete</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.6rem 0.9rem;">#</th>
+        <th style="text-align: left; padding: 0.6rem 0.9rem;">Package</th>
+        <th style="text-align: left; padding: 0.6rem 0.9rem;">Owns</th>
+        <th style="text-align: left; padding: 0.6rem 0.9rem;">Talks to (only)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem;">①</td>
+        <td style="padding: 0.6rem 0.9rem;"><code>@personae/persona</code></td>
+        <td style="padding: 0.6rem 0.9rem;">CRUD on <code>persona.md</code> / <code>voice.md</code> / <code>flux.md</code> · templates · schema validation</td>
+        <td style="padding: 0.6rem 0.9rem;">fs adapter</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem;">②</td>
+        <td style="padding: 0.6rem 0.9rem;"><code>@personae/memory</code></td>
+        <td style="padding: 0.6rem 0.9rem;">identity_map · people/ · platforms/ · fact extractor · cold summarizer</td>
+        <td style="padding: 0.6rem 0.9rem;">fs adapter · drizzle adapter · generation (for fact extraction prompts)</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem;">③</td>
+        <td style="padding: 0.6rem 0.9rem;"><code>@personae/generation</code></td>
+        <td style="padding: 0.6rem 0.9rem;">Claude calls · Flux calls · ElevenLabs calls · voice rules enforcer</td>
+        <td style="padding: 0.6rem 0.9rem;">anthropic / elevenlabs / replicate adapters</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem;">④</td>
+        <td style="padding: 0.6rem 0.9rem;"><code>@personae/orchestrator</code></td>
+        <td style="padding: 0.6rem 0.9rem;">scheduler · tick · action chooser · HIL gate · all internal loops</td>
+        <td style="padding: 0.6rem 0.9rem;">persona · memory · generation · disclosure · platforms · drizzle</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem;">⑤</td>
+        <td style="padding: 0.6rem 0.9rem;"><code>@personae/disclosure</code></td>
+        <td style="padding: 0.6rem 0.9rem;">caption hashtag · bio prefix · (v2: C2PA, watermark, voice tone, first-DM line)</td>
+        <td style="padding: 0.6rem 0.9rem;">nothing — pure function over text/image/audio</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem;">⑥</td>
+        <td style="padding: 0.6rem 0.9rem;"><code>@personae/platforms</code></td>
+        <td style="padding: 0.6rem 0.9rem;">Instagram tool (Playwright) · later: Telegram · X · Gmail</td>
+        <td style="padding: 0.6rem 0.9rem;">playwright adapter</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>What's outside this picture</h3>
+  <ul style="line-height: 1.7;">
+    <li><strong>The CLI</strong> (<code>personae start</code>, <code>personae avatar create maya</code>, etc.) lives at the top alongside the frontend — it talks to the API the same way the UI does. v1 prioritizes the UI; CLI is a thin wrapper.</li>
+    <li><strong>The installer</strong> (install.sh, npm bin entry, daemon plist) is build infrastructure — outside the runtime architecture.</li>
+    <li><strong>Logging / telemetry</strong> — local-only, written to ~/.personae/logs/. No phone-home in v1.</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve-roadmap" onclick="toggleSelect(this)">
+      <div class="letter">→</div>
+      <div class="content">
+        <h3>Approve, move to build phases (week-by-week roadmap)</h3>
+        <p>Lock the architecture. Next visual: 5–6 week build sequence with what gets shipped each week and what depends on what.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="approve-mvp" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve, jump straight to MVP success criterion</h3>
+        <p>Skip the roadmap visual. Just define "what does v1 done look like" and we're ready to write the spec.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="merge-subsystems" onclick="toggleSelect(this)">
+      <div class="letter">⊕</div>
+      <div class="content">
+        <h3>Merge some subsystems</h3>
+        <p>You think 6 packages is too many. Tell me which to fold together (e.g., disclosure into orchestrator, persona into memory).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="split-subsystems" onclick="toggleSelect(this)">
+      <div class="letter">⊟</div>
+      <div class="content">
+        <h3>Split a subsystem further</h3>
+        <p>You see a subsystem that's doing too much (e.g., Memory is huge — split into identity, fan-state, summarizer). Tell me which.</p>
+      </div>
+    </div>
+  </div>
+</div>

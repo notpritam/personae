@@ -59,6 +59,8 @@ Each decision links to the discussion notes that justify it. If a decision confl
 |---|---|---|
 | 22 | **One Node process** for backend + all 6 core services. Not microservices. Crisp module boundaries inside one process. | v1 doesn't need split processes. Each subsystem is one TS package in the pnpm workspace. |
 | 23 | **The 6 subsystems:** Persona Studio · Memory Store · Generation Layer · Platform Connector · Orchestrator/Scheduler · Disclosure Middleware. Plus the Control Plane UI. | Each gets its own package and its own design sub-spec when we drill in. |
+| 24 | **Scheduler runs in-process inside the backend Node app.** Durable via `scheduled_actions` SQLite table. OS daemon (launchd/systemd) keeps backend alive. Action lifecycle: `pending → claimed → running → done \| failed`. Recovery on startup re-pendings any orphaned `claimed`/`running` rows. | Diagram: `docs/diagrams/004-scheduler-runtime.html`. No external cron, no Redis, no separate process. Atomic claim via SQLite `UPDATE...RETURNING`. |
+| 25 | **5-layer architecture with downward-only dependencies.** Frontend → API → Domain Services → Adapters → External. Domain layer = 6 TS packages: `@personae/persona`, `@personae/memory`, `@personae/generation`, `@personae/orchestrator`, `@personae/disclosure`, `@personae/platforms`. Orchestrator is the conductor (calls all others). Disclosure and Platforms are leaves. | Diagram: `docs/diagrams/005-architecture-overview.html`. Adapter interfaces (not SDK direct calls) make every subsystem testable against fakes. |
 
 ---
 
@@ -69,12 +71,10 @@ Each decision links to the discussion notes that justify it. If a decision confl
 | Tool name | `personae` | User to confirm or rename |
 | Backend port | `7878` (avoids 3000/8080 collisions) | User to confirm |
 | Folder name `users/` vs `brain/` | `users/` (clearer) | User to confirm |
-| Outbound scheduled-post flow | Mirrors DM flow with different gen prompts and IG verb | Visual diagram next |
-| Architecture overview SVG (high-level boxes/arrows) | — | Visual pending |
-| Avatar wizard UI mockups | 6 steps as described in Section 3 | Visual pending |
-| Dashboard mockup | Per Section 3 ascii | Visual pending |
-| Build phases (week-by-week) | 5–6 weeks as previously sketched | Lock during plan-writing phase |
-| MVP success criterion | "1 avatar runs autonomously on IG for 7 days under HIL=ON, no off-character output, no policy violations" | User to confirm |
+| Avatar wizard UI mockups | 6 steps as described in Section 3 | Defer — UI design happens during build |
+| Dashboard mockup | Per Section 3 ASCII | Defer — UI design happens during build |
+| Build phases (week-by-week) | 6-week sequence — see `docs/diagrams/006-build-roadmap.html` | Visual being approved now |
+| MVP success criterion | "1 avatar runs autonomously on IG for 7 days under HIL=ON, no off-character output, no policy violations" | User to confirm after roadmap |
 
 ---
 

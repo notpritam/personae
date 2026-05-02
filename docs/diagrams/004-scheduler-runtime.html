@@ -1,0 +1,273 @@
+<h2>Where does the scheduler actually run?</h2>
+<p class="subtitle">Short answer: <strong>in-process inside the backend Node app</strong>, durable via a SQLite table, kept alive by the OS daemon (launchd / systemd). No external cron, no Redis, no extra processes.</p>
+
+<div class="section">
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; overflow-x: auto;">
+    <svg viewBox="0 0 820 720" style="width: 100%; height: auto; max-height: 700px; font-family: system-ui;">
+      <defs>
+        <marker id="s-arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#86868b" />
+        </marker>
+        <marker id="s-arrA" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="var(--accent)" />
+        </marker>
+      </defs>
+
+      <!-- OS Daemon at top -->
+      <g>
+        <rect x="240" y="10" width="340" height="65" rx="10" fill="#5856d6" />
+        <text x="410" y="34" text-anchor="middle" fill="white" font-size="13" font-weight="700">OS Daemon</text>
+        <text x="410" y="52" text-anchor="middle" fill="white" font-size="11" opacity="0.95">launchd (mac) · systemd (linux) · Task Scheduler (win)</text>
+        <text x="410" y="68" text-anchor="middle" fill="white" font-size="10" opacity="0.85">"keep this process alive — restart on crash, start on login"</text>
+      </g>
+
+      <!-- Arrow: daemon manages backend -->
+      <line x1="410" y1="75" x2="410" y2="100" stroke="var(--accent)" stroke-width="2.5" marker-end="url(#s-arrA)" />
+      <text x="425" y="92" fill="var(--accent)" font-size="10" font-weight="600">spawns + restarts</text>
+
+      <!-- BACKEND PROCESS BOX -->
+      <g>
+        <rect x="60" y="105" width="700" height="370" rx="14" fill="var(--accent)" opacity="0.06" stroke="var(--accent)" stroke-width="2" />
+        <rect x="60" y="105" width="700" height="38" rx="14" fill="var(--accent)" opacity="0.85" />
+        <text x="80" y="129" fill="white" font-size="13" font-weight="700">Backend Node process — <tspan font-weight="500" font-style="italic">one process, multiple internal loops</tspan></text>
+
+        <!-- 1. Hono HTTP server -->
+        <g>
+          <rect x="85" y="160" width="200" height="80" rx="8" fill="var(--bg-secondary)" stroke="var(--accent)" stroke-width="1.5" />
+          <text x="185" y="184" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">Hono HTTP server</text>
+          <text x="185" y="204" text-anchor="middle" fill="var(--text-secondary)" font-size="10">localhost:7878</text>
+          <text x="185" y="220" text-anchor="middle" fill="var(--text-secondary)" font-size="10">handles UI requests from</text>
+          <text x="185" y="234" text-anchor="middle" fill="var(--text-secondary)" font-size="10">the React frontend</text>
+        </g>
+
+        <!-- 2. Scheduler tick loop -->
+        <g>
+          <rect x="305" y="160" width="200" height="80" rx="8" fill="#34c759" opacity="0.15" stroke="#34c759" stroke-width="2" />
+          <text x="405" y="184" text-anchor="middle" fill="#1d8038" font-size="12" font-weight="700">Scheduler tick loop</text>
+          <text x="405" y="204" text-anchor="middle" fill="var(--text-secondary)" font-size="10">setInterval(tick, 30_000)</text>
+          <text x="405" y="220" text-anchor="middle" fill="var(--text-secondary)" font-size="10">SELECT due actions</text>
+          <text x="405" y="234" text-anchor="middle" fill="var(--text-secondary)" font-size="10">from SQLite, claim, run</text>
+        </g>
+
+        <!-- 3. Inbox poller loop -->
+        <g>
+          <rect x="525" y="160" width="200" height="80" rx="8" fill="#E1306C" opacity="0.15" stroke="#E1306C" stroke-width="1.5" />
+          <text x="625" y="184" text-anchor="middle" fill="#a01654" font-size="12" font-weight="700">Inbox poller loop</text>
+          <text x="625" y="204" text-anchor="middle" fill="var(--text-secondary)" font-size="10">setInterval(poll, 30_000)</text>
+          <text x="625" y="220" text-anchor="middle" fill="var(--text-secondary)" font-size="10">checks IG inbox per active</text>
+          <text x="625" y="234" text-anchor="middle" fill="var(--text-secondary)" font-size="10">avatar via Playwright</text>
+        </g>
+
+        <!-- 4. Cold summarizer -->
+        <g>
+          <rect x="85" y="260" width="200" height="80" rx="8" fill="#ff9f0a" opacity="0.15" stroke="#ff9f0a" stroke-width="1.5" />
+          <text x="185" y="284" text-anchor="middle" fill="#a86402" font-size="12" font-weight="700">Cold summarizer</text>
+          <text x="185" y="304" text-anchor="middle" fill="var(--text-secondary)" font-size="10">setInterval(daily, 86400000)</text>
+          <text x="185" y="320" text-anchor="middle" fill="var(--text-secondary)" font-size="10">consolidates chat.jsonl →</text>
+          <text x="185" y="334" text-anchor="middle" fill="var(--text-secondary)" font-size="10">likes/dislikes/timeline.md</text>
+        </g>
+
+        <!-- 5. Playwright children -->
+        <g>
+          <rect x="305" y="260" width="200" height="80" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1.5" />
+          <text x="405" y="284" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">Playwright spawns</text>
+          <text x="405" y="304" text-anchor="middle" fill="var(--text-secondary)" font-size="10">child Chromium per avatar</text>
+          <text x="405" y="320" text-anchor="middle" fill="var(--text-secondary)" font-size="10">isolated profile dir +</text>
+          <text x="405" y="334" text-anchor="middle" fill="var(--text-secondary)" font-size="10">cookies/storage state</text>
+        </g>
+
+        <!-- 6. Generation queue (in-memory) -->
+        <g>
+          <rect x="525" y="260" width="200" height="80" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1.5" />
+          <text x="625" y="284" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">Generation worker</text>
+          <text x="625" y="304" text-anchor="middle" fill="var(--text-secondary)" font-size="10">Anthropic + ElevenLabs</text>
+          <text x="625" y="320" text-anchor="middle" fill="var(--text-secondary)" font-size="10">+ Replicate calls,</text>
+          <text x="625" y="334" text-anchor="middle" fill="var(--text-secondary)" font-size="10">concurrency-limited</text>
+        </g>
+
+        <!-- Shared SQLite arrow -->
+        <text x="410" y="370" text-anchor="middle" fill="var(--text-secondary)" font-size="11" font-style="italic">all loops share one SQLite connection — durable state lives there</text>
+        <line x1="410" y1="378" x2="410" y2="410" stroke="var(--accent)" stroke-width="2" marker-end="url(#s-arrA)" />
+      </g>
+
+      <!-- SQLite database at bottom -->
+      <g>
+        <rect x="160" y="495" width="500" height="180" rx="12" fill="#34c759" opacity="0.10" stroke="#34c759" stroke-width="2" />
+        <text x="410" y="520" text-anchor="middle" fill="#1d8038" font-size="14" font-weight="700">~/.personae/db.sqlite</text>
+        <text x="410" y="540" text-anchor="middle" fill="var(--text-secondary)" font-size="11" font-style="italic">durable state — survives restarts, sleep, crashes</text>
+
+        <!-- Tables list -->
+        <text x="180" y="570" fill="var(--text-primary)" font-size="11" font-weight="700">scheduled_actions</text>
+        <text x="190" y="586" fill="var(--text-secondary)" font-size="10">id · avatar_id · type · payload · next_run_at · state · attempts</text>
+
+        <text x="180" y="608" fill="var(--text-primary)" font-size="11" font-weight="700">audit_log</text>
+        <text x="190" y="624" fill="var(--text-secondary)" font-size="10">id · ts · avatar_id · action_type · target · result · cost_usd</text>
+
+        <text x="180" y="646" fill="var(--text-primary)" font-size="11" font-weight="700">hil_queue</text>
+        <text x="190" y="662" fill="var(--text-secondary)" font-size="10">id · avatar_id · draft · created_at · status (awaiting/approved/edited/skipped)</text>
+      </g>
+
+    </svg>
+  </div>
+</div>
+
+<div class="section">
+  <h3>The scheduled_actions table — concrete schema</h3>
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; overflow-x: auto; font-family: 'SF Mono', Menlo, monospace; font-size: 12px; line-height: 1.55;">CREATE TABLE scheduled_actions (
+  id           INTEGER PRIMARY KEY,
+  avatar_id    TEXT NOT NULL,
+  type         TEXT NOT NULL,    -- feed_post | story | voice_note | dm_reply
+  payload      JSON,             -- setting, target_user_id, etc.
+  next_run_at  TIMESTAMP NOT NULL,
+  state        TEXT NOT NULL DEFAULT 'pending',
+                                 -- pending | claimed | running | done | failed
+  attempts     INTEGER DEFAULT 0,
+  last_error   TEXT,
+  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_scheduled_due ON scheduled_actions(state, next_run_at);</pre>
+</div>
+
+<div class="section">
+  <h3>The tick function — what step ① actually does</h3>
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; overflow-x: auto; font-family: 'SF Mono', Menlo, monospace; font-size: 12px; line-height: 1.55;">async function tick() {
+  const now = new Date().toISOString();
+
+  // Atomic "claim" via SQLite UPDATE...RETURNING.
+  // Lock-free: each row gets a state transition pending → claimed.
+  const claimed = await db.run(`
+    UPDATE scheduled_actions
+       SET state = 'claimed', updated_at = ?
+     WHERE id IN (
+       SELECT id FROM scheduled_actions
+        WHERE state = 'pending' AND next_run_at &lt;= ?
+        ORDER BY next_run_at ASC
+        LIMIT 10
+     )
+     RETURNING *;
+  `, [now, now]);
+
+  // Run each claimed action concurrently, with per-avatar serialization.
+  for (const action of claimed) {
+    runAction(action).catch(err =&gt; failAction(action.id, err));
+  }
+}
+
+setInterval(tick, 30_000);                 // every 30 seconds
+tick();                                    // run once on startup</pre>
+</div>
+
+<div class="section">
+  <h3>What happens at the four moments that matter</h3>
+
+  <div class="pros-cons">
+    <div class="pros">
+      <h4>① Backend starts (boot or crash recovery)</h4>
+      <ul>
+        <li>Daemon spawns Node process</li>
+        <li>Process opens SQLite, reads <code>scheduled_actions</code> WHERE state IN ('claimed','running') and resets them to 'pending' — orphaned claims get re-tried</li>
+        <li>First <code>tick()</code> fires immediately, then every 30s</li>
+        <li>Inbox poller, summarizer all start their intervals</li>
+      </ul>
+    </div>
+    <div class="cons">
+      <h4>② Tick fires</h4>
+      <ul>
+        <li>Atomic claim of ≤10 due actions (single SQL statement)</li>
+        <li>Each claimed row → action handler (DM reply / post / voice note)</li>
+        <li>State transitions: claimed → running → done | failed</li>
+        <li>Audit log row written for every state transition</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="pros-cons" style="margin-top: 1rem;">
+    <div class="pros">
+      <h4>③ Laptop sleeps mid-tick</h4>
+      <ul>
+        <li>Backend is paused by the OS along with everything else</li>
+        <li>Wakes up where it left off — no lost ticks within sleep, just delayed by sleep duration</li>
+        <li>If a row was 'running' when sleep happened, recovery on next boot resets it to 'pending' and retries</li>
+        <li>Idempotency at the action level (we'll sketch that in the per-action specs)</li>
+      </ul>
+    </div>
+    <div class="cons">
+      <h4>④ Backend crashes</h4>
+      <ul>
+        <li>Daemon detects exit, restarts process within seconds</li>
+        <li>On restart, recovery step (above) re-pendings any in-flight claims</li>
+        <li>Queue catches up on the next tick</li>
+        <li>Audit log has the failure breadcrumb so user can see what happened</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Why not external cron / Redis / BullMQ?</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.6rem 0.9rem; font-size: 0.85rem;">Approach</th>
+        <th style="text-align: left; padding: 0.6rem 0.9rem; font-size: 0.85rem;">Why we're not using it</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">External system cron</td>
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">Backend has to be up anyway. HTTP overhead per tick. No durability advantage over what we get from SQLite.</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">Separate scheduler process</td>
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">Two processes for users to install/manage. Premature for v1.</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">BullMQ + Redis</td>
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">Redis is an extra install on the user's machine. Defeats "free, self-contained, npm-installable." SQLite gives us 90% of the durability for 0 deps.</td>
+      </tr>
+      <tr style="border-top: 1px solid var(--border);">
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">In-memory only (setInterval, no SQLite)</td>
+        <td style="padding: 0.6rem 0.9rem; font-size: 0.85rem;">Loses scheduled actions on every backend restart. Bad UX.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve this runtime model</h3>
+        <p>Lock the in-process scheduler + SQLite-durable + OS-daemon-keepalive design. Move to the next visual.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="separate-process" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Run scheduler as a separate process</h3>
+        <p>Backend handles UI only; a second Node process owns the cron loop and Playwright spawns. More install complexity but isolates UI from heavy work.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="bullmq" onclick="toggleSelect(this)">
+      <div class="letter">⊞</div>
+      <div class="content">
+        <h3>Use BullMQ + Redis</h3>
+        <p>Production-grade durable queue. Adds Redis as a runtime dep — install becomes "Node + Redis." More features but heavier footprint.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="add-detail" onclick="toggleSelect(this)">
+      <div class="letter">+</div>
+      <div class="content">
+        <h3>Add more detail to a specific part</h3>
+        <p>Schema for hil_queue / audit_log? Concurrency model (per-avatar serialization)? Retry/backoff policy? Tell me which in the terminal.</p>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,238 @@
+<h2>Build roadmap — 6 weeks to v1</h2>
+<p class="subtitle">Each week ends with a runnable, testable artifact. No "we'll wire it together at the end" weeks. The orchestrator is built last because it depends on everything else.</p>
+
+<div class="section">
+  <h3>At-a-glance Gantt — which subsystem gets built when</h3>
+
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.25rem; overflow-x: auto;">
+    <div style="display: grid; grid-template-columns: 170px repeat(6, 1fr); gap: 4px; min-width: 700px; font-size: 0.78rem;">
+
+      <!-- Header row -->
+      <div style="font-weight: 700; padding: 0.4rem 0.6rem; color: var(--text-secondary);">Subsystem ↓</div>
+      <div style="font-weight: 700; padding: 0.4rem; text-align: center; background: var(--bg-tertiary); border-radius: 4px;">Week 1</div>
+      <div style="font-weight: 700; padding: 0.4rem; text-align: center; background: var(--bg-tertiary); border-radius: 4px;">Week 2</div>
+      <div style="font-weight: 700; padding: 0.4rem; text-align: center; background: var(--bg-tertiary); border-radius: 4px;">Week 3</div>
+      <div style="font-weight: 700; padding: 0.4rem; text-align: center; background: var(--bg-tertiary); border-radius: 4px;">Week 4</div>
+      <div style="font-weight: 700; padding: 0.4rem; text-align: center; background: var(--bg-tertiary); border-radius: 4px;">Week 5</div>
+      <div style="font-weight: 700; padding: 0.4rem; text-align: center; background: var(--bg-tertiary); border-radius: 4px;">Week 6</div>
+
+      <!-- Frontend -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: #5856d6;">UI / Frontend</div>
+      <div style="background: #5856d6; opacity: 0.8; border-radius: 4px;"></div>
+      <div style="background: #5856d6; opacity: 0.8; border-radius: 4px;"></div>
+      <div></div>
+      <div style="background: #5856d6; opacity: 0.6; border-radius: 4px;"></div>
+      <div style="background: #5856d6; opacity: 0.8; border-radius: 4px;"></div>
+      <div style="background: #5856d6; opacity: 0.8; border-radius: 4px;"></div>
+
+      <!-- Persona Studio -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: #34c759;">① Persona Studio</div>
+      <div></div>
+      <div style="background: #34c759; opacity: 0.85; border-radius: 4px;"></div>
+      <div></div><div></div><div></div><div></div>
+
+      <!-- Memory Store -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: #34c759;">② Memory Store</div>
+      <div></div>
+      <div style="background: #34c759; opacity: 0.85; border-radius: 4px;"></div>
+      <div></div>
+      <div></div>
+      <div></div>
+      <div style="background: #34c759; opacity: 0.55; border-radius: 4px;" title="cold summarizer"></div>
+
+      <!-- Generation -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: #34c759;">③ Generation</div>
+      <div></div><div></div>
+      <div style="background: #34c759; opacity: 0.85; border-radius: 4px;"></div>
+      <div></div><div></div><div></div>
+
+      <!-- Disclosure -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: var(--accent);">⑤ Disclosure</div>
+      <div></div><div></div><div></div>
+      <div style="background: var(--accent); opacity: 0.85; border-radius: 4px;"></div>
+      <div></div><div></div>
+
+      <!-- Platforms -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: #E1306C;">⑥ Platforms (IG)</div>
+      <div></div><div></div><div></div>
+      <div style="background: #E1306C; opacity: 0.85; border-radius: 4px;"></div>
+      <div></div><div></div>
+
+      <!-- Orchestrator -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: #1d8038;">④ Orchestrator</div>
+      <div></div><div></div><div></div><div></div>
+      <div style="background: #1d8038; opacity: 0.85; border-radius: 4px;"></div>
+      <div style="background: #1d8038; opacity: 0.55; border-radius: 4px;" title="hardening"></div>
+
+      <!-- Foundation -->
+      <div style="padding: 0.5rem 0.6rem; align-self: center; font-weight: 600; color: var(--text-secondary);">Foundation / Polish</div>
+      <div style="background: var(--text-secondary); opacity: 0.7; border-radius: 4px;"></div>
+      <div></div><div></div><div></div><div></div>
+      <div style="background: var(--text-secondary); opacity: 0.7; border-radius: 4px;"></div>
+
+    </div>
+
+    <p style="margin-top: 1rem; color: var(--text-secondary); font-size: 0.78rem;">Filled cells = active build. Lighter cells = secondary work. Frontend is on most weeks because every subsystem ships with the UI surface that exposes it.</p>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Week-by-week detail</h3>
+
+  <!-- Week 1 -->
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid var(--text-secondary); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 0.85rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+      <h3 style="margin: 0;">Week 1 — Foundation, hello-world end-to-end</h3>
+      <span style="color: var(--text-secondary); font-size: 0.85rem;">Goal: empty dashboard, daemon running, install script works</span>
+    </div>
+    <p style="font-size: 0.88rem; line-height: 1.6; margin-bottom: 0.5rem;">
+      <strong>Build:</strong> pnpm workspace skeleton (apps/web, packages/*) · Hono backend with <code>/health</code> · React 19 + Vite frontend (empty dashboard) · SQLite + Drizzle initial schema (avatars, scheduled_actions, audit_log, hil_queue) · install.sh script (creates <code>~/.personae/</code>, registers launchd plist) · onboarding wizard (paste API keys, test buttons).
+    </p>
+    <p style="font-size: 0.85rem; color: var(--success); margin: 0;">
+      <strong>✓ End-of-week artifact:</strong> Run <code>./install.sh</code>, daemon starts, open <code>localhost:7878</code>, complete onboarding (3 API keys), see empty dashboard. Reboot laptop — daemon auto-restarts the backend.
+    </p>
+  </div>
+
+  <!-- Week 2 -->
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #34c759; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 0.85rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+      <h3 style="margin: 0;">Week 2 — Persona Studio + Memory Store skeleton</h3>
+      <span style="color: var(--text-secondary); font-size: 0.85rem;">Goal: avatars exist on disk, identity model is real</span>
+    </div>
+    <p style="font-size: 0.88rem; line-height: 1.6; margin-bottom: 0.5rem;">
+      <strong>Build:</strong> <code>@personae/persona</code> package (CRUD on persona/voice/flux.md, templates, schema validation) · <code>@personae/memory</code> package (identity_map.jsonl + people/ + platforms/ folder layout, fact extractor stubbed) · avatar wizard UI (steps 1, 2, 4 — identity, backstory, face descriptors only; voice deferred to W3) · "merge persons" UI in dashboard (manual merge stub).
+    </p>
+    <p style="font-size: 0.85rem; color: var(--success); margin: 0;">
+      <strong>✓ End-of-week artifact:</strong> Create avatar "Maya" via UI. See <code>~/.personae/avatars/maya/persona.md</code>, <code>voice.md</code>, <code>flux.md</code> on disk. Manually call API to add a fake person → see <code>identity_map.jsonl</code> + <code>people/&lt;id&gt;/</code> populated.
+    </p>
+  </div>
+
+  <!-- Week 3 -->
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #34c759; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 0.85rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+      <h3 style="margin: 0;">Week 3 — Generation Layer (no IG yet)</h3>
+      <span style="color: var(--text-secondary); font-size: 0.85rem;">Goal: text/image/voice generation works in isolation</span>
+    </div>
+    <p style="font-size: 0.88rem; line-height: 1.6; margin-bottom: 0.5rem;">
+      <strong>Build:</strong> <code>@personae/generation</code> (Anthropic adapter + ElevenLabs adapter + Replicate/fal adapter) · voice rules enforcer (regex/count) · adapter interfaces + in-memory fakes for tests · CLI tool <code>personae gen test</code> for hands-on testing without IG · finish wizard step 3 (voice clone via ElevenLabs upload).
+    </p>
+    <p style="font-size: 0.85rem; color: var(--success); margin: 0;">
+      <strong>✓ End-of-week artifact:</strong> CLI: feed Maya's persona.md + a fake incoming DM ("hey babe") → printed reply that passes voice rules. Generate one image, save to <code>avatars/maya/assets/</code>. Generate one voice note, save as wav. All cost-tracked in audit_log.
+    </p>
+  </div>
+
+  <!-- Week 4 -->
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #E1306C; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 0.85rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+      <h3 style="margin: 0;">Week 4 — Disclosure + Instagram via Playwright</h3>
+      <span style="color: var(--text-secondary); font-size: 0.85rem;">Goal: avatar can post to a real IG account</span>
+    </div>
+    <p style="font-size: 0.88rem; line-height: 1.6; margin-bottom: 0.5rem;">
+      <strong>Build:</strong> <code>@personae/disclosure</code> (bio prefix + caption hashtag) · <code>@personae/platforms</code> (Playwright IG tool with snapshot-ref actions: login, post, send DM, poll inbox) · per-avatar Playwright profile dir · "Connect Instagram" UI flow (embedded Chromium for manual login + 2FA) · bio auto-prefix on first connect.
+    </p>
+    <p style="font-size: 0.85rem; color: var(--success); margin: 0;">
+      <strong>✓ End-of-week artifact:</strong> Connect a test IG account from the UI. Bio updates to <code>🤖 AI | …</code> automatically. Manually trigger one feed post (image + caption) — it lands on IG with <code>#AIgenerated</code>. Poll inbox manually, see DMs surfaced.
+    </p>
+  </div>
+
+  <!-- Week 5 -->
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid #1d8038; border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 0.85rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+      <h3 style="margin: 0;">Week 5 — Orchestrator (everything wires together)</h3>
+      <span style="color: var(--text-secondary); font-size: 0.85rem;">Goal: scheduled posting + DM replies work autonomously</span>
+    </div>
+    <p style="font-size: 0.88rem; line-height: 1.6; margin-bottom: 0.5rem;">
+      <strong>Build:</strong> <code>@personae/orchestrator</code> (scheduler tick, action chooser, HIL gate) · <code>scheduled_actions</code> table CRUD · inbox poller loop · schedule UI (calendar grid) · HIL approval inbox UI (Approve / Edit / Skip) · audit log UI · per-avatar Pause + global Pause-all kill switches.
+    </p>
+    <p style="font-size: 0.85rem; color: var(--success); margin: 0;">
+      <strong>✓ End-of-week artifact:</strong> Schedule a feed post for "now+5min" → orchestrator picks it up → draft appears in HIL inbox → approve → posts to IG. Send a DM to the test account → appears in HIL inbox with draft reply → approve → reply lands. End-to-end loop works.
+    </p>
+  </div>
+
+  <!-- Week 6 -->
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-left: 4px solid var(--text-secondary); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 0.85rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+      <h3 style="margin: 0;">Week 6 — Polish + first 7-day continuous run</h3>
+      <span style="color: var(--text-secondary); font-size: 0.85rem;">Goal: ship v1 — one avatar lives on IG for a week</span>
+    </div>
+    <p style="font-size: 0.88rem; line-height: 1.6; margin-bottom: 0.5rem;">
+      <strong>Build:</strong> cold summarizer (daily likes/dislikes/timeline updates) · recovery on backend restart (orphaned claim reset) · README + install instructions + <code>personae --help</code> · LICENSE (MIT) · GitHub Actions CI (typecheck + tests on every PR) · bug fixes from running 1 avatar continuously since week 5.
+    </p>
+    <p style="font-size: 0.85rem; color: var(--success); margin: 0;">
+      <strong>✓ End-of-week artifact (= v1 ship):</strong> One avatar runs autonomously on IG for 7 consecutive days under HIL=ON. Posts on schedule, replies to incoming DMs through HIL. No off-character output. No ToS violations. Repo is publishable to GitHub.
+    </p>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Critical-path dependencies</h3>
+  <p class="subtitle">Why the order is what it is — what blocks what:</p>
+
+  <ul style="line-height: 1.8;">
+    <li><strong>Week 1 unblocks everything</strong> — without the workspace + DB + daemon, no other week can run.</li>
+    <li><strong>Week 2 unblocks Week 3</strong> — Generation needs an avatar's persona.md to generate <em>as</em> someone.</li>
+    <li><strong>Week 3 unblocks Week 5</strong> — Orchestrator can't pick "what to post" if Generation doesn't work.</li>
+    <li><strong>Week 4 unblocks Week 5</strong> — Orchestrator can't post if there's no Platform tool.</li>
+    <li><strong>Week 5 is the convergence point</strong> — the orchestrator wires Persona + Memory + Generation + Disclosure + Platforms together. Until Week 5 you have great parts that don't autorun.</li>
+    <li><strong>Week 6 is the soak test</strong> — the only way to find real bugs is to run it for days.</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>What's NOT in v1 (deferred to v2+)</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.5rem 0.85rem;">Deferred</th>
+        <th style="text-align: left; padding: 0.5rem 0.85rem;">Why</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Telegram / X / Gmail connectors</td><td style="padding: 0.5rem 0.85rem;">Each is ~1 week; ship 1 platform first, prove the loop, then template the rest</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Comments / mentions / reels / stories with polls</td><td style="padding: 0.5rem 0.85rem;">Each is its own polling loop and decision logic — out of scope for v1</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">LoRA fine-tuning (vs base Flux + locked descriptors)</td><td style="padding: 0.5rem 0.85rem;">~$80 + 30min per avatar, optional in wizard step 4 — not blocking v1</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Heavy disclosure (C2PA · image watermark · voice tone · first-DM line)</td><td style="padding: 0.5rem 0.85rem;">v1 = bio prefix + caption hashtag only. The 5 lines.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Fuzzy-match identity merge suggestions</td><td style="padding: 0.5rem 0.85rem;">v1 = manual merge + self-disclosure detection only</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Cross-platform broadcast ("post the same thing on IG + X")</td><td style="padding: 0.5rem 0.85rem;">Needs identity model to be solid first; v2</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Auto-send mode (HIL=OFF) by default</td><td style="padding: 0.5rem 0.85rem;">v1 ships HIL=ON. Auto-send unlocks per avatar after operator reviews ~50 actions.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve the 6-week roadmap</h3>
+        <p>Lock the build sequence. Move to the final visual: MVP success criterion (what "done" actually means).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="compress" onclick="toggleSelect(this)">
+      <div class="letter">⊟</div>
+      <div class="content">
+        <h3>Compress to 4-5 weeks</h3>
+        <p>Roadmap looks slack. Cut polish week, fold week 1 into week 2, push hard. Risk: less buffer for IG quirks.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="extend" onclick="toggleSelect(this)">
+      <div class="letter">⊕</div>
+      <div class="content">
+        <h3>Extend to 8 weeks</h3>
+        <p>Roadmap is tight. Add a week for testing infrastructure (W2.5) + a week for second platform / nicer UI (W7). Lower delivery risk.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="reorder" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Reorder weeks</h3>
+        <p>You think the sequence is wrong somewhere — e.g., wire IG earlier to validate the hardest unknown first. Tell me in terminal.</p>
+      </div>
+    </div>
+  </div>
+</div>
