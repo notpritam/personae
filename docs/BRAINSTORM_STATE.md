@@ -67,6 +67,18 @@ Each decision links to the discussion notes that justify it. If a decision confl
 | 29 | **Three test-user origins in playground:** (A) hand-built fake via form, (B) imported from existing `people/<id>/` brain records, (C) manual paste of real-user bio + captions parsed by Claude into a fake-user record. Source C is paste-only — no automated scraping, no platform API calls. | Operator-driven import keeps v1 inside the no-real-platform-connector rule. |
 | 30 | **Three platform interaction modes in playground:** Mode 1 — DM chat (IG/TG/X/Discord DMs); Mode 2 — Public thread reply (IG comments / X replies / YT comments); Mode 3 — Long-form email (Gmail). All three modes route through the same orchestrator + memory + generation + disclosure pipeline. Differences: generation prompt template, voice rules emphasis, disclosure shape, UI rendering. | Adding new platforms in v2 = adding a mode template, not a new pipeline. |
 
+### Conventions & quality (locked at parent-spec sign-off)
+
+| # | Decision | Notes |
+|---|---|---|
+| 31 | **Parent design spec signed off** by operator on 2026-05-03. Canonical reference at `docs/specs/2026-05-03-personae-parent-design.md`. Sub-specs may extend but cannot contradict. | Drilling into sub-specs starts next session — Playground first. |
+| 32 | **Three code conventions enforced via pre-commit:** Rule 1 — every TS/TSX/MD file has a 2-line description header. Rule 2 — every folder has a `context.md` (minimal template). Rule 3 — every feature folder uses richer `context.md` template (purpose · public API · internal flows · dependencies · relations · tests). | Full text in `docs/CONVENTIONS.md`. Custom enforcement scripts: `scripts/lint-file-headers.ts`, `scripts/lint-folder-context.ts`. |
+| 33 | **Pre-commit pipeline:** husky → lint-staged (prettier + oxlint --fix) → oxlint full → tsc --noEmit (changed) → file-header check → folder-context check → vitest related --run. Target wall-clock <8s for typical 5-file commit. | Long-running checks (full suite, e2e, security) run in CI on push, not pre-commit. |
+| 34 | **Strict typing:** no `any`, explicit return types on exports, no floating promises, no circular imports, no unused vars. Standard oxlint config plus these. | Configured in `oxlintrc.json` at workspace root. |
+| 35 | **TDD is required, not optional.** Every sub-spec implementation plan starts with failing tests. Per the `superpowers:test-driven-development` skill. Tests-first / minimum-impl / refactor cycle. | Implementation plans (`writing-plans` output) explicitly enumerate test-first steps. |
+| 36 | **Five-layer testing strategy:** unit + integration + end-to-end + golden + cost-replay. Coverage target: 90% lines / 85% branches on domain packages. | Full strategy in `docs/TESTING.md`. Recording adapter pattern wraps Anthropic/EL/Replicate so CI runs offline against fixtures. |
+| 37 | **Tooling:** vitest (tests) · oxlint (lint) · prettier (format) · husky + lint-staged (hooks) · tsc (typecheck) · custom scripts for rule 1+2+3. | All Node-ecosystem, no extra runtimes. |
+
 ---
 
 ## Open decisions / questions
@@ -100,6 +112,7 @@ Visual artifacts produced during brainstorming. Each is a self-contained HTML fi
 | 007 | [spec-flow-map.html](diagrams/007-spec-flow-map.html) | Spec-dispatch plan (parent + parallelizable sub-specs) | Approved |
 | 008 | [playground-pivot.html](diagrams/008-playground-pivot.html) | v1 scope pivot: drop Playwright IG, add Playground | Approved |
 | 009 | [playground-expanded.html](diagrams/009-playground-expanded.html) | Playground: 3 user sources × 3 platform modes | Approved |
+| 010 | [conventions-and-testing.html](diagrams/010-conventions-and-testing.html) | Dev rules · pre-commit pipeline · 5-layer testing · TDD discipline | Approved |
 
 ---
 

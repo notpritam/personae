@@ -1,0 +1,202 @@
+<h2>Dev conventions, pre-commit pipeline, testing strategy</h2>
+<p class="subtitle">Three rules enforced via pre-commit · five testing layers · TDD as a hard convention. Full text in <code>docs/CONVENTIONS.md</code> and <code>docs/TESTING.md</code>.</p>
+
+<div class="section">
+  <h3>The three rules</h3>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.85rem; margin-top: 0.75rem;">
+
+    <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: #34c759; letter-spacing: 1; margin-bottom: 0.3rem;">RULE 1</div>
+      <h3 style="margin: 0 0 0.5rem 0;">2-line file header</h3>
+      <p style="font-size: 0.85rem; line-height: 1.5; margin: 0 0 0.6rem 0;">Every <code>.ts</code> / <code>.tsx</code> / <code>.md</code> content file starts with:</p>
+      <pre style="background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; padding: 0.55rem 0.7rem; font-size: 0.72rem; line-height: 1.4; font-family: 'SF Mono', Menlo, monospace; margin: 0; overflow-x: auto;">// src/repo.ts
+// CRUD repo for persona/voice/flux.md.
+// Single source of truth on disk.</pre>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin: 0.5rem 0 0 0;"><strong>Enforced by:</strong> <code>scripts/lint-file-headers.ts</code></p>
+    </div>
+
+    <div style="background: var(--bg-secondary); border: 2px solid var(--accent); border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: var(--accent); letter-spacing: 1; margin-bottom: 0.3rem;">RULE 2</div>
+      <h3 style="margin: 0 0 0.5rem 0;">Every folder has <code>context.md</code></h3>
+      <p style="font-size: 0.85rem; line-height: 1.5; margin: 0 0 0.6rem 0;">Minimal template:</p>
+      <pre style="background: var(--bg-primary); border: 1px solid var(--border); border-radius: 6px; padding: 0.55rem 0.7rem; font-size: 0.72rem; line-height: 1.4; font-family: 'SF Mono', Menlo, monospace; margin: 0; overflow-x: auto;"># &lt;folder name&gt;
+&lt;1-paragraph: what's here, role&gt;
+
+## Contents
+- file — desc
+- subfolder — desc</pre>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin: 0.5rem 0 0 0;">Exceptions: <code>node_modules/</code>, <code>dist/</code>, <code>.git/</code>, <code>.superpowers/</code>, etc.</p>
+    </div>
+
+    <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: #ff9f0a; letter-spacing: 1; margin-bottom: 0.3rem;">RULE 3</div>
+      <h3 style="margin: 0 0 0.5rem 0;">Feature folders: richer <code>context.md</code></h3>
+      <p style="font-size: 0.85rem; line-height: 1.5; margin: 0 0 0.6rem 0;">Required sections in feature folders:</p>
+      <ul style="font-size: 0.78rem; line-height: 1.55; margin: 0; padding-left: 1.1rem;">
+        <li><strong>Purpose</strong></li>
+        <li><strong>Public API</strong> (what's exported)</li>
+        <li><strong>Internal flows</strong> (key sequences)</li>
+        <li><strong>Dependencies</strong> (imports + used-by)</li>
+        <li><strong>Relations</strong> (state ownership)</li>
+        <li><strong>Tests</strong> (where + coverage)</li>
+      </ul>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin: 0.5rem 0 0 0;">Feature = every <code>packages/&lt;name&gt;/</code> + every domain subfolder under <code>src/</code></p>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Pre-commit pipeline (target: under 8s for typical commit)</h3>
+
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem;">
+    <svg viewBox="0 0 760 480" style="width: 100%; height: auto; max-height: 480px; font-family: system-ui;">
+      <defs>
+        <marker id="c-arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#86868b" />
+        </marker>
+      </defs>
+
+      <!-- git commit at top -->
+      <g>
+        <rect x="280" y="10" width="200" height="50" rx="8" fill="#5856d6" />
+        <text x="380" y="33" text-anchor="middle" fill="white" font-size="13" font-weight="700">git commit</text>
+        <text x="380" y="50" text-anchor="middle" fill="white" font-size="10" opacity="0.9">developer triggers</text>
+      </g>
+      <line x1="380" y1="60" x2="380" y2="85" stroke="#86868b" stroke-width="2" marker-end="url(#c-arr)" />
+
+      <!-- husky -->
+      <g>
+        <rect x="240" y="90" width="280" height="40" rx="6" fill="var(--accent)" opacity="0.10" stroke="var(--accent)" stroke-width="1.5" />
+        <text x="380" y="115" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">husky pre-commit hook</text>
+      </g>
+      <line x1="380" y1="130" x2="380" y2="155" stroke="#86868b" stroke-width="2" marker-end="url(#c-arr)" />
+
+      <!-- 6 pipeline steps -->
+      <g>
+        <rect x="60" y="160" width="640" height="50" rx="6" fill="#34c759" opacity="0.15" stroke="#34c759" stroke-width="1.5" />
+        <text x="80" y="183" fill="#1d8038" font-size="12" font-weight="700">1. lint-staged (staged files only)</text>
+        <text x="80" y="200" fill="var(--text-secondary)" font-size="10">prettier auto-format → oxlint --fix auto-correct</text>
+      </g>
+      <line x1="380" y1="210" x2="380" y2="225" stroke="#86868b" stroke-width="2" marker-end="url(#c-arr)" />
+
+      <g>
+        <rect x="60" y="230" width="640" height="40" rx="6" fill="#34c759" opacity="0.15" stroke="#34c759" stroke-width="1.5" />
+        <text x="80" y="253" fill="#1d8038" font-size="12" font-weight="700">2. oxlint full (strict mode, no auto-fix)</text>
+        <text x="380" y="262" text-anchor="middle" fill="var(--text-secondary)" font-size="10">no any · explicit return types · no floating promises · no circular imports</text>
+      </g>
+      <line x1="380" y1="270" x2="380" y2="285" stroke="#86868b" stroke-width="2" marker-end="url(#c-arr)" />
+
+      <g>
+        <rect x="60" y="290" width="640" height="40" rx="6" fill="var(--accent)" opacity="0.15" stroke="var(--accent)" stroke-width="1.5" />
+        <text x="80" y="313" fill="var(--accent)" font-size="12" font-weight="700">3. tsc --noEmit (typecheck affected packages only)</text>
+      </g>
+      <line x1="380" y1="330" x2="380" y2="345" stroke="#86868b" stroke-width="2" marker-end="url(#c-arr)" />
+
+      <g>
+        <rect x="60" y="350" width="640" height="40" rx="6" fill="#ff9f0a" opacity="0.15" stroke="#ff9f0a" stroke-width="1.5" />
+        <text x="80" y="373" fill="#a86402" font-size="12" font-weight="700">4. lint-file-headers — Rule 1 enforcement (custom)</text>
+      </g>
+      <line x1="380" y1="390" x2="380" y2="405" stroke="#86868b" stroke-width="2" marker-end="url(#c-arr)" />
+
+      <g>
+        <rect x="60" y="410" width="640" height="40" rx="6" fill="#ff9f0a" opacity="0.15" stroke="#ff9f0a" stroke-width="1.5" />
+        <text x="80" y="433" fill="#a86402" font-size="12" font-weight="700">5. lint-folder-context — Rule 2 + 3 enforcement (custom)</text>
+      </g>
+
+      <line x1="380" y1="450" x2="380" y2="465" stroke="#86868b" stroke-width="2" marker-end="url(#c-arr)" />
+
+      <g>
+        <rect x="60" y="468" width="640" height="10" rx="3" fill="#5856d6" opacity="0.65" />
+        <text x="380" y="478" text-anchor="middle" fill="#5856d6" font-size="9" font-weight="700">6. vitest related --run (tests for affected packages)</text>
+      </g>
+
+    </svg>
+
+    <p style="margin-top: 0.85rem; color: var(--text-secondary); font-size: 0.82rem; font-style: italic;">
+      Long-running checks — full test suite · end-to-end · security scans · coverage report — run in CI on push, not pre-commit. Pre-commit must stay fast or it gets bypassed.
+    </p>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Testing — five layers, 90% line coverage on domain packages</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Layer</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">What it tests</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Where it runs</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Unit</td><td style="padding: 0.5rem 0.85rem;">Pure functions, validators, formatters, single-class methods</td><td style="padding: 0.5rem 0.85rem;">pre-commit + CI</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Integration</td><td style="padding: 0.5rem 0.85rem;">Two or more subsystems wired together · adapters faked</td><td style="padding: 0.5rem 0.85rem;">pre-commit + CI</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">End-to-end</td><td style="padding: 0.5rem 0.85rem;">Full app · frontend → API → orchestrator → playground</td><td style="padding: 0.5rem 0.85rem;">CI only</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Golden</td><td style="padding: 0.5rem 0.85rem;">Claude prompt outputs, voice rules, fact extraction · fixture-based snapshot</td><td style="padding: 0.5rem 0.85rem;">pre-commit (changed) + CI (full)</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Cost-replay</td><td style="padding: 0.5rem 0.85rem;">Live API calls recorded once → replayed forever in CI · zero $</td><td style="padding: 0.5rem 0.85rem;">CI</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top: 0.85rem; padding: 0.7rem 0.95rem; background: var(--selected-bg); border-left: 3px solid var(--selected-border); border-radius: 4px; font-size: 0.86rem;">
+    <strong>Recording adapter pattern:</strong> every external SDK (Anthropic, ElevenLabs, Replicate) is wrapped behind an interface with a "record" mode and "replay" mode. CI always replays. Local devs record once, commit fixture. CI runs offline forever after.
+  </p>
+</div>
+
+<div class="section">
+  <h3>TDD is required, not optional</h3>
+
+  <p>Every sub-spec implementation plan starts with failing tests. Per the <code>superpowers:test-driven-development</code> skill. The shape of every plan step:</p>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.78rem; line-height: 1.55; margin-top: 0.5rem;">Step 1 — Tests for &lt;behavior A&gt;
+   ▸ Write failing tests in vitest
+   ▸ Run, confirm RED
+
+Step 2 — Implement &lt;behavior A&gt;
+   ▸ Minimum code to pass step 1's tests
+   ▸ Run, confirm GREEN
+
+Step 3 — Refactor &lt;behavior A&gt;
+   ▸ Cleanup, extract, rename
+   ▸ Tests stay GREEN
+
+Step 4 — Tests for &lt;behavior B&gt; ... (repeat)</pre>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve all conventions, pipeline, and testing strategy</h3>
+        <p>Lock <code>docs/CONVENTIONS.md</code> + <code>docs/TESTING.md</code> as canonical. Move to drilling into the first sub-spec — Playground.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust-rules" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Adjust the rules</h3>
+        <p>e.g., 3-line headers instead of 2, additional required sections in feature context.md, different exception list. Tell me in the terminal.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust-pipeline" onclick="toggleSelect(this)">
+      <div class="letter">⊟</div>
+      <div class="content">
+        <h3>Adjust the pre-commit pipeline</h3>
+        <p>e.g., add ESLint as a second pass, drop typecheck (move to CI), add husky-bypass for emergencies, change order. Tell me in terminal.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust-coverage" onclick="toggleSelect(this)">
+      <div class="letter">⊕</div>
+      <div class="content">
+        <h3>Adjust coverage targets / testing layers</h3>
+        <p>e.g., higher coverage targets, drop end-to-end for v1, different fixture strategy. Tell me in terminal.</p>
+      </div>
+    </div>
+  </div>
+</div>
