@@ -61,6 +61,11 @@ Each decision links to the discussion notes that justify it. If a decision confl
 | 23 | **The 6 subsystems:** Persona Studio · Memory Store · Generation Layer · Platform Connector · Orchestrator/Scheduler · Disclosure Middleware. Plus the Control Plane UI. | Each gets its own package and its own design sub-spec when we drill in. |
 | 24 | **Scheduler runs in-process inside the backend Node app.** Durable via `scheduled_actions` SQLite table. OS daemon (launchd/systemd) keeps backend alive. Action lifecycle: `pending → claimed → running → done \| failed`. Recovery on startup re-pendings any orphaned `claimed`/`running` rows. | Diagram: `docs/diagrams/004-scheduler-runtime.html`. No external cron, no Redis, no separate process. Atomic claim via SQLite `UPDATE...RETURNING`. |
 | 25 | **5-layer architecture with downward-only dependencies.** Frontend → API → Domain Services → Adapters → External. Domain layer = 6 TS packages: `@personae/persona`, `@personae/memory`, `@personae/generation`, `@personae/orchestrator`, `@personae/disclosure`, `@personae/platforms`. Orchestrator is the conductor (calls all others). Disclosure and Platforms are leaves. | Diagram: `docs/diagrams/005-architecture-overview.html`. Adapter interfaces (not SDK direct calls) make every subsystem testable against fakes. |
+| 26 | **Build is parallelizable, not sequential.** With multiple subagents, the unit of work is a subsystem sub-spec, not a calendar week. Sequential roadmap (diagram 006) superseded by spec-dispatch model (diagram 007). Each sub-spec must be deep enough that a subagent can implement without further clarification. | Parent spec covers architecture + interfaces; sub-specs cover internals per subsystem. |
+| 27 | **Drop Playwright IG connector from v1.** Real-platform exposure deferred to v2. v2 plan = use Claude computer-use (vision-based browser control) instead of Playwright snapshot-refs — generalizes to TG/X/Gmail with one mechanism. | Diagram: `docs/diagrams/008-playground-pivot.html`. Eliminates IG ban risk, ToS exposure, and the brittle ARIA-snapshot maintenance burden from v1. |
+| 28 | **Add Playground subsystem (`@personae/playground`)** as v1's primary user-facing surface. In-process fake "platform" that lets operator test avatars against simulated users — same orchestrator pipeline, no real-platform exposure. | Diagram: `docs/diagrams/009-playground-expanded.html`. The validation tool that replaces the 7-day IG soak test for v1. |
+| 29 | **Three test-user origins in playground:** (A) hand-built fake via form, (B) imported from existing `people/<id>/` brain records, (C) manual paste of real-user bio + captions parsed by Claude into a fake-user record. Source C is paste-only — no automated scraping, no platform API calls. | Operator-driven import keeps v1 inside the no-real-platform-connector rule. |
+| 30 | **Three platform interaction modes in playground:** Mode 1 — DM chat (IG/TG/X/Discord DMs); Mode 2 — Public thread reply (IG comments / X replies / YT comments); Mode 3 — Long-form email (Gmail). All three modes route through the same orchestrator + memory + generation + disclosure pipeline. Differences: generation prompt template, voice rules emphasis, disclosure shape, UI rendering. | Adding new platforms in v2 = adding a mode template, not a new pipeline. |
 
 ---
 
@@ -73,8 +78,10 @@ Each decision links to the discussion notes that justify it. If a decision confl
 | Folder name `users/` vs `brain/` | `users/` (clearer) | User to confirm |
 | Avatar wizard UI mockups | 6 steps as described in Section 3 | Defer — UI design happens during build |
 | Dashboard mockup | Per Section 3 ASCII | Defer — UI design happens during build |
-| Build phases (week-by-week) | 6-week sequence — see `docs/diagrams/006-build-roadmap.html` | Visual being approved now |
-| MVP success criterion | "1 avatar runs autonomously on IG for 7 days under HIL=ON, no off-character output, no policy violations" | User to confirm after roadmap |
+| ~~Build phases (week-by-week)~~ | **Superseded.** With parallel subagent execution, the unit of work is a subsystem spec, not a week. Roadmap diagram (006) kept for historical reference. New plan = parent spec + 7 parallelizable sub-specs. | — |
+| Sub-spec depth required | Each sub-spec must be deep enough that a subagent can implement without further clarification. Includes: every internal flow drawn end-to-end, public API as TS signatures, on-disk/in-DB state shape, adapter contracts, edge cases, retries, tests. | Drilling in next session |
+| ~~MVP success criterion (IG-based)~~ | **Superseded by playground pivot.** Original criterion was "1 avatar on IG for 7 days." With v1 = playground only, new criterion below. | — |
+| MVP success criterion (v1, playground) | "Operator can create a persona, run it against ≥3 simulated users in the playground across all 3 modes (DM/Thread/Email) for ≥100 messages without off-character output, with all facts/likes/dislikes/boundaries auto-extracted to the right people/&lt;id&gt;/ records, and the audit log showing every step with cost + latency." | Lock during parent-spec sign-off |
 
 ---
 
@@ -86,6 +93,13 @@ Visual artifacts produced during brainstorming. Each is a self-contained HTML fi
 |---|---|---|---|
 | 001 | [identity-model.html](diagrams/001-identity-model.html) | Cross-platform user identity (person-first hybrid model) | Approved |
 | 002 | [inbound-dm-flow.html](diagrams/002-inbound-dm-flow.html) | 12-step inbound DM pipeline | Approved |
+| 003 | [outbound-post-flow.html](diagrams/003-outbound-post-flow.html) | 9-step outbound scheduled-post pipeline | Approved |
+| 004 | [scheduler-runtime.html](diagrams/004-scheduler-runtime.html) | Scheduler runtime model (in-process, SQLite-durable) | Approved |
+| 005 | [architecture-overview.html](diagrams/005-architecture-overview.html) | 5-layer architecture, 6 subsystem packages, dependency rules | Approved |
+| 006 | [build-roadmap.html](diagrams/006-build-roadmap.html) | 6-week sequential roadmap | **Superseded** by 007 (parallel-subagent model) |
+| 007 | [spec-flow-map.html](diagrams/007-spec-flow-map.html) | Spec-dispatch plan (parent + parallelizable sub-specs) | Approved |
+| 008 | [playground-pivot.html](diagrams/008-playground-pivot.html) | v1 scope pivot: drop Playwright IG, add Playground | Approved |
+| 009 | [playground-expanded.html](diagrams/009-playground-expanded.html) | Playground: 3 user sources × 3 platform modes | Approved |
 
 ---
 

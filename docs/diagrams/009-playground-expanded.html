@@ -1,0 +1,243 @@
+<h2>Playground — expanded scope</h2>
+<p class="subtitle">Three sources of test users · three platform interaction modes · one unified orchestrator pipeline.</p>
+
+<div class="section">
+  <h3>Test user origins (three sources, same shape)</h3>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.85rem; margin-top: 0.75rem;">
+
+    <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 0.95rem 1.1rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: #34c759; letter-spacing: 1; margin-bottom: 0.3rem;">SOURCE A</div>
+      <h3 style="margin: 0 0 0.45rem 0;">Hand-built fake</h3>
+      <p style="font-size: 0.84rem; line-height: 1.5; margin: 0 0 0.45rem 0; color: var(--text-secondary);">Form in the UI. Name, alleged location, mood, facts, boundaries.</p>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin: 0;"><strong>Use for:</strong> edge-case tests — "the skeptic", "the lonely fan", "the boundary-crosser"</p>
+    </div>
+
+    <div style="background: var(--bg-secondary); border: 2px solid var(--accent); border-radius: 10px; padding: 0.95rem 1.1rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: var(--accent); letter-spacing: 1; margin-bottom: 0.3rem;">SOURCE B</div>
+      <h3 style="margin: 0 0 0.45rem 0;">From existing brain</h3>
+      <p style="font-size: 0.84rem; line-height: 1.5; margin: 0 0 0.45rem 0; color: var(--text-secondary);">Pick from the avatar's <code>people/&lt;id&gt;/</code> records — someone the avatar has already talked to.</p>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin: 0;"><strong>Use for:</strong> "what would happen if user447 came back tomorrow?" — continue an existing relationship</p>
+    </div>
+
+    <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 0.95rem 1.1rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: #ff9f0a; letter-spacing: 1; margin-bottom: 0.3rem;">SOURCE C</div>
+      <h3 style="margin: 0 0 0.45rem 0;">Manual paste from real user</h3>
+      <p style="font-size: 0.84rem; line-height: 1.5; margin: 0 0 0.45rem 0; color: var(--text-secondary);">Operator pastes handle + bio + 5–10 visible captions. Claude parses → test-user record. Operator reviews and edits.</p>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin: 0;"><strong>Use for:</strong> simulating how avatar would handle a stranger before any real contact</p>
+    </div>
+  </div>
+
+  <p style="margin-top: 0.85rem; padding: 0.7rem 0.95rem; background: var(--selected-bg); border-left: 3px solid var(--selected-border); border-radius: 4px; font-size: 0.85rem;">
+    <strong>Important:</strong> Source C is <em>paste only</em> — no automated scraping, no platform API calls, no ToS exposure. Operator does the pasting; Claude does the parsing. Stays inside the "no real-platform connector in v1" rule.
+  </p>
+</div>
+
+<div class="section">
+  <h3>Platform interaction modes (three in v1)</h3>
+
+  <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.85rem; margin-top: 0.75rem;">
+
+    <!-- Mode 1: DM Chat -->
+    <div style="background: var(--bg-secondary); border: 2px solid #E1306C; border-radius: 10px; padding: 0.95rem 1.1rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: #E1306C; letter-spacing: 1; margin-bottom: 0.3rem;">MODE 1</div>
+      <h3 style="margin: 0 0 0.5rem 0;">DM chat</h3>
+      <div style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.5rem; margin-bottom: 0.5rem;">
+        <div style="display: flex; justify-content: flex-start; margin-bottom: 0.35rem;">
+          <div style="background: var(--bg-primary); padding: 0.25rem 0.5rem; border-radius: 8px 8px 8px 2px; font-size: 0.72rem;">hey</div>
+        </div>
+        <div style="display: flex; justify-content: flex-end;">
+          <div style="background: var(--accent); color: white; padding: 0.25rem 0.5rem; border-radius: 8px 8px 2px 8px; font-size: 0.72rem;">heyy babe</div>
+        </div>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">1-on-1 chat. Bubble UI. Tests: <strong>IG DMs · TG DMs · X DMs · Discord DMs</strong></p>
+    </div>
+
+    <!-- Mode 2: Public thread reply -->
+    <div style="background: var(--bg-secondary); border: 2px solid #5856d6; border-radius: 10px; padding: 0.95rem 1.1rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: #5856d6; letter-spacing: 1; margin-bottom: 0.3rem;">MODE 2</div>
+      <h3 style="margin: 0 0 0.5rem 0;">Public thread reply</h3>
+      <div style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.5rem; margin-bottom: 0.5rem;">
+        <div style="font-size: 0.72rem; color: var(--text-secondary); margin-bottom: 0.3rem;"><strong>@maya:</strong> kitchen 2am hitting different</div>
+        <div style="font-size: 0.7rem; color: var(--text-tertiary); padding-left: 0.6rem; border-left: 2px solid var(--border);">
+          <div>↳ @user_a: where can I get that vibe</div>
+          <div>↳ @user_b: 🥺🥺🥺</div>
+          <div style="color: var(--accent);">↳ @user_c: wait you're AI?</div>
+        </div>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">Threaded with multiple participants. Tests: <strong>IG comments · X replies · YT comments</strong></p>
+    </div>
+
+    <!-- Mode 3: Long-form email -->
+    <div style="background: var(--bg-secondary); border: 2px solid #D14836; border-radius: 10px; padding: 0.95rem 1.1rem;">
+      <div style="font-size: 0.72rem; font-weight: 700; color: #D14836; letter-spacing: 1; margin-bottom: 0.3rem;">MODE 3</div>
+      <h3 style="margin: 0 0 0.5rem 0;">Long-form email</h3>
+      <div style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.5rem; margin-bottom: 0.5rem; font-size: 0.7rem;">
+        <div style="font-weight: 600; margin-bottom: 0.2rem;">Subject: re: collab idea</div>
+        <div style="color: var(--text-secondary); line-height: 1.35;">Hi Maya,<br>I saw your last post about…<br><br>—John</div>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0; line-height: 1.4;">Subject + multi-paragraph body. Formal tone. Tests: <strong>Gmail · long-form DMs · Linkedin</strong></p>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>What's actually different between modes (vs what's shared)</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Component</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Mode 1 (DM)</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Mode 2 (Thread)</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Mode 3 (Email)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Generation prompt template</td><td style="padding: 0.5rem 0.85rem;">short, casual</td><td style="padding: 0.5rem 0.85rem;">aware of other participants</td><td style="padding: 0.5rem 0.85rem;">formal, multi-paragraph</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Voice rules emphasis</td><td style="padding: 0.5rem 0.85rem;">no period, lowercase</td><td style="padding: 0.5rem 0.85rem;">tag awareness, brevity</td><td style="padding: 0.5rem 0.85rem;">grammar, salutation/sign-off</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Disclosure shape</td><td style="padding: 0.5rem 0.85rem;">bio prefix (no per-msg)</td><td style="padding: 0.5rem 0.85rem;">caption/post hashtag <code>#AIgenerated</code></td><td style="padding: 0.5rem 0.85rem;">signature line: <code>— AI persona</code></td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem; font-weight: 600;">Render in playground UI</td><td style="padding: 0.5rem 0.85rem;">bubble chat</td><td style="padding: 0.5rem 0.85rem;">threaded comments</td><td style="padding: 0.5rem 0.85rem;">subject + body block</td></tr>
+      <tr style="border-top: 1px solid var(--border); background: var(--selected-bg);"><td style="padding: 0.5rem 0.85rem; font-weight: 700;">Everything else</td><td style="padding: 0.5rem 0.85rem;" colspan="3"><strong>SHARED</strong> — identity lookup · context loading · Claude generation · voice rules · fact extraction · memory writes · audit log · HIL gate</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top: 0.85rem; font-size: 0.85rem; line-height: 1.55;">
+    Adding a new platform later (TG, X, Discord, Gmail) = <strong>a new mode template</strong>, not a new pipeline. The orchestrator + memory + generation are agnostic.
+  </p>
+</div>
+
+<div class="section">
+  <h3>How it composes — one diagram</h3>
+
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem;">
+    <svg viewBox="0 0 800 460" style="width: 100%; height: auto; max-height: 460px; font-family: system-ui;">
+      <defs>
+        <marker id="x-arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#86868b" />
+        </marker>
+      </defs>
+
+      <!-- TOP: 3 test user sources -->
+      <g>
+        <rect x="20" y="10" width="160" height="60" rx="8" fill="#34c759" opacity="0.85" />
+        <text x="100" y="34" text-anchor="middle" fill="white" font-size="11" font-weight="700">Source A</text>
+        <text x="100" y="52" text-anchor="middle" fill="white" font-size="10" opacity="0.9">hand-built fake</text>
+
+        <rect x="200" y="10" width="160" height="60" rx="8" fill="var(--accent)" opacity="0.85" />
+        <text x="280" y="34" text-anchor="middle" fill="white" font-size="11" font-weight="700">Source B</text>
+        <text x="280" y="52" text-anchor="middle" fill="white" font-size="10" opacity="0.9">from existing brain</text>
+
+        <rect x="380" y="10" width="160" height="60" rx="8" fill="#ff9f0a" opacity="0.85" />
+        <text x="460" y="34" text-anchor="middle" fill="white" font-size="11" font-weight="700">Source C</text>
+        <text x="460" y="52" text-anchor="middle" fill="white" font-size="10" opacity="0.9">paste from real platform</text>
+
+        <rect x="600" y="10" width="180" height="60" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1.5" />
+        <text x="690" y="34" text-anchor="middle" fill="var(--text-primary)" font-size="11" font-weight="700">Avatar selection</text>
+        <text x="690" y="52" text-anchor="middle" fill="var(--text-secondary)" font-size="10">(persona/voice/flux)</text>
+      </g>
+
+      <!-- Arrows down to playground core -->
+      <line x1="100" y1="70" x2="200" y2="125" stroke="#86868b" stroke-width="1.5" marker-end="url(#x-arr)" />
+      <line x1="280" y1="70" x2="280" y2="125" stroke="#86868b" stroke-width="1.5" marker-end="url(#x-arr)" />
+      <line x1="460" y1="70" x2="360" y2="125" stroke="#86868b" stroke-width="1.5" marker-end="url(#x-arr)" />
+      <line x1="690" y1="70" x2="540" y2="125" stroke="#86868b" stroke-width="1.5" marker-end="url(#x-arr)" />
+
+      <!-- MIDDLE: Playground core (with mode toggle) -->
+      <g>
+        <rect x="200" y="125" width="400" height="80" rx="10" fill="#5856d6" opacity="0.15" stroke="#5856d6" stroke-width="2" />
+        <text x="400" y="148" text-anchor="middle" fill="#5856d6" font-size="13" font-weight="700">Playground engine</text>
+        <text x="400" y="168" text-anchor="middle" fill="var(--text-secondary)" font-size="11">@personae/playground · in-process fake "platform"</text>
+        <text x="400" y="184" text-anchor="middle" fill="var(--text-secondary)" font-size="10">accepts (test_user, avatar, mode) → routes to orchestrator</text>
+      </g>
+
+      <!-- Mode selector -->
+      <g>
+        <rect x="40" y="220" width="180" height="50" rx="8" fill="#E1306C" opacity="0.85" />
+        <text x="130" y="241" text-anchor="middle" fill="white" font-size="11" font-weight="700">Mode 1 — DM chat</text>
+        <text x="130" y="258" text-anchor="middle" fill="white" font-size="9" opacity="0.9">IG/TG/X/Discord DMs</text>
+
+        <rect x="240" y="220" width="180" height="50" rx="8" fill="#5856d6" opacity="0.85" />
+        <text x="330" y="241" text-anchor="middle" fill="white" font-size="11" font-weight="700">Mode 2 — Thread</text>
+        <text x="330" y="258" text-anchor="middle" fill="white" font-size="9" opacity="0.9">IG comments / X replies</text>
+
+        <rect x="440" y="220" width="180" height="50" rx="8" fill="#D14836" opacity="0.85" />
+        <text x="530" y="241" text-anchor="middle" fill="white" font-size="11" font-weight="700">Mode 3 — Email</text>
+        <text x="530" y="258" text-anchor="middle" fill="white" font-size="9" opacity="0.9">Gmail / long-form</text>
+
+        <rect x="640" y="220" width="140" height="50" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 2" />
+        <text x="710" y="241" text-anchor="middle" fill="var(--text-secondary)" font-size="11" font-weight="700">+ more (v2)</text>
+        <text x="710" y="258" text-anchor="middle" fill="var(--text-tertiary)" font-size="9">stories, voice notes…</text>
+      </g>
+
+      <!-- Arrow from modes down to orchestrator -->
+      <line x1="130" y1="270" x2="280" y2="305" stroke="#86868b" stroke-width="1.5" marker-end="url(#x-arr)" />
+      <line x1="330" y1="270" x2="360" y2="305" stroke="#86868b" stroke-width="1.5" marker-end="url(#x-arr)" />
+      <line x1="530" y1="270" x2="440" y2="305" stroke="#86868b" stroke-width="1.5" marker-end="url(#x-arr)" />
+
+      <!-- BOTTOM: Orchestrator -->
+      <g>
+        <rect x="240" y="310" width="320" height="60" rx="10" fill="#1d8038" />
+        <text x="400" y="334" text-anchor="middle" fill="white" font-size="13" font-weight="700">Orchestrator</text>
+        <text x="400" y="352" text-anchor="middle" fill="white" font-size="10" opacity="0.9">identity → memory → generation → voice rules → disclosure → HIL</text>
+      </g>
+
+      <!-- Far bottom: same memory + audit + UI updates as before -->
+      <g>
+        <rect x="40" y="395" width="220" height="50" rx="8" fill="#34c759" opacity="0.85" />
+        <text x="150" y="417" text-anchor="middle" fill="white" font-size="11" font-weight="700">Memory updates</text>
+        <text x="150" y="435" text-anchor="middle" fill="white" font-size="9" opacity="0.9">facts.md · state.json · chat.jsonl</text>
+
+        <rect x="290" y="395" width="220" height="50" rx="8" fill="#5856d6" opacity="0.85" />
+        <text x="400" y="417" text-anchor="middle" fill="white" font-size="11" font-weight="700">Playground UI re-renders</text>
+        <text x="400" y="435" text-anchor="middle" fill="white" font-size="9" opacity="0.9">in the right mode (chat/thread/email)</text>
+
+        <rect x="540" y="395" width="220" height="50" rx="8" fill="#ff9f0a" opacity="0.85" />
+        <text x="650" y="417" text-anchor="middle" fill="white" font-size="11" font-weight="700">Audit log</text>
+        <text x="650" y="435" text-anchor="middle" fill="white" font-size="9" opacity="0.9">every step + cost + latency</text>
+      </g>
+
+      <line x1="400" y1="370" x2="150" y2="395" stroke="#86868b" stroke-width="1.5" />
+      <line x1="400" y1="370" x2="400" y2="395" stroke="#86868b" stroke-width="1.5" />
+      <line x1="400" y1="370" x2="650" y2="395" stroke="#86868b" stroke-width="1.5" />
+
+    </svg>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve all three sources + all three modes</h3>
+        <p>Lock the expanded playground scope. Drill into the Playground sub-spec next (it's the biggest sub-spec now).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="approve-cut-mode-3" onclick="toggleSelect(this)">
+      <div class="letter">⊟</div>
+      <div class="content">
+        <h3>Approve sources, but only DM + Thread modes (cut email for v1)</h3>
+        <p>Email is the most different from the others (formal tone, subject line, multi-paragraph). Defer to v2.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="approve-cut-source-c" onclick="toggleSelect(this)">
+      <div class="letter">⊟</div>
+      <div class="content">
+        <h3>Approve modes, but cut Source C (real-platform paste import)</h3>
+        <p>Pasting + Claude-parsing real users is more work than it sounds (privacy, edge cases, validation). Stick with hand-built + from-brain in v1.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="add-more" onclick="toggleSelect(this)">
+      <div class="letter">+</div>
+      <div class="content">
+        <h3>Add another source or mode</h3>
+        <p>e.g., upload a CSV of test users, add a "voice note in DM" mode, add a "story-with-poll-sticker" mode. Tell me which in the terminal.</p>
+      </div>
+    </div>
+  </div>
+</div>

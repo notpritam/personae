@@ -1,0 +1,233 @@
+<h2>Spec &amp; flow map — what's deep, what still needs detail</h2>
+<p class="subtitle">Replacing the 6-week roadmap. With parallel subagents, the unit is a <strong>subsystem spec</strong> — each one self-contained and dispatchable independently.</p>
+
+<div class="section">
+  <h3>Parent design — done</h3>
+  <p class="subtitle">These are the interface contracts and architecture rules that make the 6 sub-specs parallelizable. Subagents read this once.</p>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.75rem; margin-top: 0.75rem;">
+    <div style="background: #34c759; opacity: 0.95; color: white; border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.85rem;">
+      ✓ Identity model (per-platform + person)<br>
+      <span style="opacity: 0.8; font-size: 0.78rem;">→ docs/diagrams/001</span>
+    </div>
+    <div style="background: #34c759; opacity: 0.95; color: white; border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.85rem;">
+      ✓ Inbound DM flow (12 steps)<br>
+      <span style="opacity: 0.8; font-size: 0.78rem;">→ docs/diagrams/002</span>
+    </div>
+    <div style="background: #34c759; opacity: 0.95; color: white; border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.85rem;">
+      ✓ Outbound post flow (9 steps)<br>
+      <span style="opacity: 0.8; font-size: 0.78rem;">→ docs/diagrams/003</span>
+    </div>
+    <div style="background: #34c759; opacity: 0.95; color: white; border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.85rem;">
+      ✓ Scheduler runtime (in-process, SQLite-backed)<br>
+      <span style="opacity: 0.8; font-size: 0.78rem;">→ docs/diagrams/004</span>
+    </div>
+    <div style="background: #34c759; opacity: 0.95; color: white; border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.85rem;">
+      ✓ 5-layer architecture (downward-only)<br>
+      <span style="opacity: 0.8; font-size: 0.78rem;">→ docs/diagrams/005</span>
+    </div>
+    <div style="background: #34c759; opacity: 0.95; color: white; border-radius: 8px; padding: 0.85rem 1rem; font-size: 0.85rem;">
+      ✓ Hard redlines (no manipulation primitives)<br>
+      <span style="opacity: 0.8; font-size: 0.78rem;">→ BRAINSTORM_STATE.md</span>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Six sub-specs to write — one per subsystem, parallel-dispatchable</h3>
+  <p class="subtitle">Each card shows what internal flows that spec must cover and how deep we are right now.</p>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1rem; margin-top: 1rem;">
+
+    <!-- Persona Studio -->
+    <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+        <h3 style="margin: 0; color: #34c759;">① Persona Studio</h3>
+        <span style="background: #ff9f0a; color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">NEEDS DETAIL</span>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; font-family: 'SF Mono', Menlo, monospace;">@personae/persona</p>
+      <p style="font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.5rem 0;"><strong>Internal flows:</strong></p>
+      <ul style="font-size: 0.82rem; line-height: 1.5; margin: 0; padding-left: 1.25rem;">
+        <li>Create avatar (form inputs → 3 .md files written)</li>
+        <li>Edit avatar (load → diff → atomic write)</li>
+        <li>Validate persona.md (schema, voice rules block, forbidden topics block)</li>
+        <li>Generate suggestions (Claude prompt → parsed form fields)</li>
+        <li>Read avatar config (canonical context bundle)</li>
+      </ul>
+    </div>
+
+    <!-- Memory Store -->
+    <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+        <h3 style="margin: 0; color: #34c759;">② Memory Store</h3>
+        <span style="background: #ff9f0a; color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">NEEDS DETAIL</span>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; font-family: 'SF Mono', Menlo, monospace;">@personae/memory</p>
+      <p style="font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.5rem 0;"><strong>Internal flows:</strong></p>
+      <ul style="font-size: 0.82rem; line-height: 1.5; margin: 0; padding-left: 1.25rem;">
+        <li>Identity lookup ((platform, handle) → person_id)</li>
+        <li>Create new person (when not found)</li>
+        <li>Manual merge two persons (operator action)</li>
+        <li>Read context bundle (per-platform + per-person)</li>
+        <li>Append message (chat.jsonl + state.json + _index.jsonl)</li>
+        <li>Fact extraction (Claude prompt → additive markdown updates)</li>
+        <li>Cold summarizer (daily chat.jsonl → likes/dislikes/timeline)</li>
+        <li>Self-disclosure detection ("hi I'm @x on Telegram")</li>
+      </ul>
+    </div>
+
+    <!-- Generation -->
+    <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+        <h3 style="margin: 0; color: #34c759;">③ Generation Layer</h3>
+        <span style="background: #ff9f0a; color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">NEEDS DETAIL</span>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; font-family: 'SF Mono', Menlo, monospace;">@personae/generation</p>
+      <p style="font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.5rem 0;"><strong>Internal flows:</strong></p>
+      <ul style="font-size: 0.82rem; line-height: 1.5; margin: 0; padding-left: 1.25rem;">
+        <li>generateReply (persona + voice + brain + history → reply + facts)</li>
+        <li>generateCaption (persona + voice + setting → caption)</li>
+        <li>generateImage (flux + setting + seed range → image path)</li>
+        <li>generateVoiceNote (text + voice_id → audio path)</li>
+        <li>voiceRulesCheck (text + rules → pass/fail with reason)</li>
+        <li>System prompt construction (the actual Claude prompts — this is the long-tail engineering)</li>
+        <li>Cost tracking (token + Flux + EL costs → audit_log)</li>
+      </ul>
+    </div>
+
+    <!-- Disclosure -->
+    <div style="background: var(--bg-secondary); border: 2px solid var(--selected-border); border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+        <h3 style="margin: 0; color: var(--selected-border);">⑤ Disclosure Middleware</h3>
+        <span style="background: #34c759; color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">NEARLY DONE</span>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; font-family: 'SF Mono', Menlo, monospace;">@personae/disclosure</p>
+      <p style="font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.5rem 0;"><strong>Internal flows (v1):</strong></p>
+      <ul style="font-size: 0.82rem; line-height: 1.5; margin: 0; padding-left: 1.25rem;">
+        <li>bioPrefix(bio, tagline) → <code>"🤖 AI | …"</code></li>
+        <li>captionDisclose(caption) → <code>caption + "\n\n#AIgenerated"</code></li>
+        <li>That's it for v1. Five lines.</li>
+      </ul>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin-top: 0.5rem; font-style: italic;">v2 (deferred): C2PA · image watermark · voice tone · first-DM line</p>
+    </div>
+
+    <!-- Platforms -->
+    <div style="background: var(--bg-secondary); border: 2px solid #E1306C; border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+        <h3 style="margin: 0; color: #E1306C;">⑥ Platforms (Instagram)</h3>
+        <span style="background: #ff3b30; color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">DEEPEST WORK</span>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; font-family: 'SF Mono', Menlo, monospace;">@personae/platforms</p>
+      <p style="font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.5rem 0;"><strong>Internal flows:</strong></p>
+      <ul style="font-size: 0.82rem; line-height: 1.5; margin: 0; padding-left: 1.25rem;">
+        <li>connect (open Chromium → user logs in → capture cookies)</li>
+        <li>updateBio (snapshot → ARIA find bio → fill → save)</li>
+        <li>createPost (snapshot → upload image → caption → publish)</li>
+        <li>pollInbox (snapshot → list threads → diff vs last_seen)</li>
+        <li>sendDM (snapshot → open thread → fill input → send)</li>
+        <li>detectAccountLock (banner / 429 / login redirect → pause avatar + alert)</li>
+        <li>Snapshot-ref strategy (the IG-specific UI tree shape)</li>
+      </ul>
+      <p style="font-size: 0.78rem; color: var(--text-tertiary); margin-top: 0.5rem; font-style: italic;">⚠️ Highest-uncertainty subsystem. IG DOM evolves. Snapshot-ref discipline is what keeps this alive.</p>
+    </div>
+
+    <!-- Orchestrator -->
+    <div style="background: var(--bg-secondary); border: 2px solid #1d8038; border-radius: 10px; padding: 1rem 1.15rem;">
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.5rem;">
+        <h3 style="margin: 0; color: #1d8038;">④ Orchestrator</h3>
+        <span style="background: #34c759; color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">PARTIALLY DEEP</span>
+      </div>
+      <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0 0 0.5rem 0; font-family: 'SF Mono', Menlo, monospace;">@personae/orchestrator</p>
+      <p style="font-size: 0.85rem; line-height: 1.55; margin: 0 0 0.5rem 0;"><strong>Internal flows (depths shown):</strong></p>
+      <ul style="font-size: 0.82rem; line-height: 1.5; margin: 0; padding-left: 1.25rem;">
+        <li>tick — claim due actions <span style="color: #34c759; font-weight: 700;">✓ deep</span></li>
+        <li>runAction (route by type to handler) — <span style="color: #ff9f0a; font-weight: 700;">needs detail</span></li>
+        <li>pollInboxLoop — <span style="color: #ff9f0a; font-weight: 700;">needs detail</span></li>
+        <li>HIL gate (queue / approve / edit / skip) — <span style="color: #ff9f0a; font-weight: 700;">needs detail</span></li>
+        <li>Kill switches (per-avatar pause + global) — <span style="color: #ff9f0a; font-weight: 700;">needs detail</span></li>
+        <li>Recovery on startup (orphaned claim reset) — <span style="color: #34c759; font-weight: 700;">✓ deep</span></li>
+        <li>Retry/backoff policy (per-action) — <span style="color: #ff9f0a; font-weight: 700;">needs detail</span></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>What I'll do for each "needs detail" subsystem</h3>
+
+  <ol style="line-height: 1.75;">
+    <li><strong>Push a depth visual</strong> showing every internal flow as a diagram, plus the public API as TypeScript signatures and the on-disk/in-DB state shape.</li>
+    <li><strong>You react in browser + terminal</strong> — approve / change / drill deeper.</li>
+    <li><strong>I write the sub-spec</strong> to <code>docs/specs/2026-05-03-&lt;subsystem&gt;.md</code> and commit. That doc becomes the brief a subagent will execute against.</li>
+    <li><strong>You review the written sub-spec</strong> before we move to the next.</li>
+  </ol>
+
+  <p style="margin-top: 0.75rem;">Each sub-spec stands alone — once it's approved, that subagent can start building immediately, in parallel with any other subagent whose spec is also approved.</p>
+</div>
+
+<div class="section">
+  <h3>Pick which subsystem to drill into first</h3>
+  <p class="subtitle">Order doesn't matter for parallelism — but some are higher risk than others. My recommended order:</p>
+
+  <div class="options" data-multiselect>
+    <div class="option" data-choice="platforms" onclick="toggleSelect(this)">
+      <div class="letter">⑥</div>
+      <div class="content">
+        <h3>Platforms (Instagram via Playwright) — <span style="color: var(--error);">do first</span></h3>
+        <p>Highest uncertainty. If we can't drive IG via Playwright reliably, the whole project doesn't work. Front-load the risk.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="memory" onclick="toggleSelect(this)">
+      <div class="letter">②</div>
+      <div class="content">
+        <h3>Memory Store — second</h3>
+        <p>Touches the most files (identity_map, people/, platforms/, summarizer). Many other subsystems read from it.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="generation" onclick="toggleSelect(this)">
+      <div class="letter">③</div>
+      <div class="content">
+        <h3>Generation — third</h3>
+        <p>The Claude prompts are the long-tail "secret sauce" engineering. Worth getting right early.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="orchestrator" onclick="toggleSelect(this)">
+      <div class="letter">④</div>
+      <div class="content">
+        <h3>Orchestrator (the rest of it) — fourth</h3>
+        <p>Wires everything together. The internal-flow detail (HIL gate mechanics, retry policy, kill switches) lives here.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="persona" onclick="toggleSelect(this)">
+      <div class="letter">①</div>
+      <div class="content">
+        <h3>Persona Studio — fifth</h3>
+        <p>Lowest complexity (CRUD on markdown files). Can be specced quickly.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="disclosure" onclick="toggleSelect(this)">
+      <div class="letter">⑤</div>
+      <div class="content">
+        <h3>Disclosure — last (already nearly done)</h3>
+        <p>v1 is 5 lines. Spec it last, write it in 30 minutes.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="all-parallel" onclick="toggleSelect(this)">
+      <div class="letter">⇉</div>
+      <div class="content">
+        <h3>Different order — tell me</h3>
+        <p>You want to drill in a different sequence. Tell me which subsystem first in the terminal.</p>
+      </div>
+    </div>
+  </div>
+
+  <p style="margin-top: 1rem; padding: 0.75rem 1rem; background: var(--selected-bg); border-left: 3px solid var(--selected-border); border-radius: 4px;">
+    <strong>Multi-select is on:</strong> if you want to do two subsystems in the same drill-down (e.g., Memory + Generation together because they're tightly coupled), click both.
+  </p>
+</div>
