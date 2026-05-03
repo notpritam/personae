@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, type PersonaeConfig } from "./lib/api.js";
 import { Onboarding } from "./routes/onboarding.js";
+import { Dashboard } from "./routes/dashboard.js";
 
 export function App(): ReactElement {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
@@ -22,10 +23,7 @@ export function App(): ReactElement {
   return (
     <Routes>
       <Route path="/onboarding" element={<Onboarding onDone={() => setOnboarded(true)} />} />
-      <Route
-        path="/"
-        element={<div className="p-8">Personae — dashboard placeholder (Task 18 fills this in)</div>}
-      />
+      <Route path="/" element={<Dashboard />} />
     </Routes>
   );
 }
