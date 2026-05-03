@@ -1,0 +1,253 @@
+<h2>Generation sub-spec · decision 3 of ~11 — voice rules enforcer</h2>
+<p class="subtitle">The deterministic safety net that runs after every Claude generation and before HIL. ~30 LOC, catches off-character drift cheaply.</p>
+
+<div class="section">
+  <h3>What rule categories must be supported in v1</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Category</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Example</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Implementation</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Casing</td><td style="padding: 0.5rem 0.85rem;"><code>lowercase only</code></td><td style="padding: 0.5rem 0.85rem;"><code>/[A-Z]/.test(text)</code></td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Punctuation</td><td style="padding: 0.5rem 0.85rem;"><code>no periods, no semicolons</code></td><td style="padding: 0.5rem 0.85rem;">char-set scan</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Emoji limits</td><td style="padding: 0.5rem 0.85rem;"><code>max 3/message</code></td><td style="padding: 0.5rem 0.85rem;">Unicode emoji regex + count</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Banned phrases</td><td style="padding: 0.5rem 0.85rem;"><code>"lol", "literally"</code></td><td style="padding: 0.5rem 0.85rem;">word-boundary regex</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Catchphrase frequency caps</td><td style="padding: 0.5rem 0.85rem;"><code>"fr" max 3x/day</code></td><td style="padding: 0.5rem 0.85rem;">SQLite daily counter</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Length</td><td style="padding: 0.5rem 0.85rem;"><code>max 500 chars</code></td><td style="padding: 0.5rem 0.85rem;"><code>text.length</code></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Schema format — YAML frontmatter in voice.md</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    Operator-readable narrative below; machine-readable rules above. Parser reads only the frontmatter; the narrative is documentation.
+  </p>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.15rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.75rem; line-height: 1.55; overflow-x: auto;">// avatars/maya/voice.md
+---
+schema_version: 1
+voice_id: "el_abc123"     # ElevenLabs clone ID
+casing: lowercase
+punctuation:
+  no_period: true
+  no_semicolon: true
+  no_question_mark: false
+emoji:
+  max_per_message: 3
+  banned: ["💯", "🔥"]    # off-brand
+banned_phrases:
+  - lol
+  - literally
+  - synergize
+catchphrases:
+  - phrase: fr
+    max_per_day: 3
+  - phrase: babe
+    unrestricted: true
+  - phrase: lmaooo
+    unrestricted: true
+length:
+  max_chars: 500
+  max_sentences: 4
+---
+
+# Voice — Maya
+
+She speaks casually, in lowercase. Uses "fr" sparingly (max 3x/day) and "lmaooo"
+liberally. Never says "lol" — uses "lmaooo" instead. Never uses periods; comma
+splices instead.
+
+(Free-form narrative — for operator reference, not parsed.)</pre>
+</div>
+
+<div class="section">
+  <h3>The TypeScript types</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">// @personae/generation/src/voice-rules/types.ts
+
+export interface VoiceRules {
+  schema_version: number;
+  voice_id?: string;
+  casing?: "lowercase" | "any";
+  punctuation?: {
+    no_period?: boolean;
+    no_semicolon?: boolean;
+    no_question_mark?: boolean;
+  };
+  emoji?: {
+    max_per_message?: number;
+    allowed?: string[];
+    banned?: string[];
+  };
+  banned_phrases?: string[];
+  catchphrases?: Array&lt;{
+    phrase: string;
+    max_per_day?: number;
+    unrestricted?: boolean;
+  }&gt;;
+  length?: {
+    max_chars?: number;
+    min_chars?: number;
+    max_sentences?: number;
+  };
+}
+
+export interface VoiceRulesViolation {
+  rule: string;        // "casing.lowercase" | "punctuation.no_period" | etc.
+  reason: string;      // human-readable
+  offending?: string;  // the offending substring, when applicable
+}
+
+export interface VoiceRulesResult {
+  pass: boolean;
+  violations: VoiceRulesViolation[];
+  text: string;        // unchanged input — enforcer is read-only
+}</pre>
+</div>
+
+<div class="section">
+  <h3>The <code>enforce()</code> algorithm</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">async function enforce(
+  rules: VoiceRules,
+  text: string,
+  ctx: { avatarId: AvatarId; today: string }
+): Promise&lt;VoiceRulesResult&gt; {
+  const violations: VoiceRulesViolation[] = [];
+
+  // 1. Casing
+  if (rules.casing === "lowercase" &amp;&amp; /[A-Z]/.test(text)) {
+    violations.push({
+      rule: "casing.lowercase",
+      reason: "uppercase letter found",
+      offending: text.match(/[A-Z]/)![0],
+    });
+  }
+
+  // 2. Punctuation
+  if (rules.punctuation?.no_period &amp;&amp; /\./.test(text))
+    violations.push({ rule: "punctuation.no_period", reason: "period found" });
+  if (rules.punctuation?.no_semicolon &amp;&amp; /;/.test(text))
+    violations.push({ rule: "punctuation.no_semicolon", reason: "semicolon found" });
+
+  // 3. Emoji
+  const emojis = countEmojis(text);
+  if (rules.emoji?.max_per_message != null &amp;&amp; emojis.length &gt; rules.emoji.max_per_message) {
+    violations.push({
+      rule: "emoji.max_per_message",
+      reason: `${emojis.length} emojis, max ${rules.emoji.max_per_message}`,
+    });
+  }
+  for (const banned of rules.emoji?.banned ?? []) {
+    if (text.includes(banned))
+      violations.push({ rule: "emoji.banned", reason: `banned emoji ${banned}`, offending: banned });
+  }
+
+  // 4. Banned phrases (word-boundary)
+  for (const phrase of rules.banned_phrases ?? []) {
+    const re = new RegExp(`\\b${escapeRegex(phrase)}\\b`, "i");
+    if (re.test(text))
+      violations.push({ rule: "banned_phrase", reason: `banned phrase "${phrase}"`, offending: phrase });
+  }
+
+  // 5. Catchphrase frequency caps (queries SQLite catchphrase_usage table)
+  for (const cp of rules.catchphrases ?? []) {
+    if (cp.unrestricted) continue;
+    if (cp.max_per_day == null) continue;
+    const usage = await db.get(
+      "SELECT count FROM catchphrase_usage WHERE avatar_id=? AND date=? AND phrase=?",
+      [ctx.avatarId, ctx.today, cp.phrase]
+    );
+    const occurrences = countOccurrences(text, cp.phrase);
+    const total = (usage?.count ?? 0) + occurrences;
+    if (total &gt; cp.max_per_day) {
+      violations.push({
+        rule: "catchphrase.daily_cap",
+        reason: `"${cp.phrase}" would exceed daily cap of ${cp.max_per_day}`,
+        offending: cp.phrase,
+      });
+    }
+  }
+
+  // 6. Length
+  if (rules.length?.max_chars != null &amp;&amp; text.length &gt; rules.length.max_chars)
+    violations.push({ rule: "length.max_chars", reason: `${text.length} chars, max ${rules.length.max_chars}` });
+  if (rules.length?.max_sentences != null) {
+    const sentences = text.split(/[.!?]+\s/).filter(s =&gt; s.trim());
+    if (sentences.length &gt; rules.length.max_sentences)
+      violations.push({ rule: "length.max_sentences", reason: `${sentences.length} sentences, max ${rules.length.max_sentences}` });
+  }
+
+  return { pass: violations.length === 0, violations, text };
+}</pre>
+</div>
+
+<div class="section">
+  <h3>Behavior on failure</h3>
+
+  <ol style="line-height: 1.8;">
+    <li><strong>First failure</strong> — Generation re-prompts Claude with the violations appended ("Your previous reply violated rule X. Try again, this time obeying rule X."). Re-runs <code>enforce()</code>.</li>
+    <li><strong>Second failure</strong> — Escalate to HIL queue with <code>voice_rule_fail: true</code> + the violations attached. Operator sees the draft + which rules failed and decides: edit, approve anyway, or skip.</li>
+    <li><strong>Catchphrase counter only updates after successful send</strong> — if a draft is skipped or rejected, the counter doesn't increment. Increment lives in Orchestrator's send-handler, not here.</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Daily counter storage</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">CREATE TABLE catchphrase_usage (
+  avatar_id  TEXT NOT NULL,
+  date       TEXT NOT NULL,    -- YYYY-MM-DD in avatar's local timezone
+  phrase     TEXT NOT NULL,
+  count      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (avatar_id, date, phrase)
+);</pre>
+
+  <p style="margin-top: 0.55rem; font-size: 0.85rem; color: var(--text-secondary);">
+    Date is computed in avatar's local timezone (from <code>identity.json</code>). Counter resets implicitly because new dates create new rows. Old rows are auto-cleaned after 90 days by a maintenance job.
+  </p>
+</div>
+
+<div class="section">
+  <h3>Pick</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve schema + enforcer + retry-then-HIL</h3>
+        <p>Lock YAML frontmatter in voice.md, the 6 rule categories, deterministic enforcer, regenerate-once-then-escalate. Move to D4 (recording adapter for tests).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="add-rules" onclick="toggleSelect(this)">
+      <div class="letter">+</div>
+      <div class="content">
+        <h3>Add more rule categories</h3>
+        <p>e.g. capitalization patterns (proper nouns rule), required salutations/sign-offs, response-time-of-day modifiers, persona-mode (sleepy / hyped / serious). Tell me which.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust-failure" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Adjust failure behavior</h3>
+        <p>e.g. allow N=3 retries before HIL, auto-edit (strip period instead of regen), severity tiers (warn vs block), bypass rules per draft. Tell me.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="alt-schema" onclick="toggleSelect(this)">
+      <div class="letter">⊟</div>
+      <div class="content">
+        <h3>Use a separate <code>voice.json</code> instead of frontmatter</h3>
+        <p>Keep voice.md pure narrative. Machine rules live in voice.json. Two files instead of one.</p>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,245 @@
+<h2>Generation sub-spec · decision 4 of ~11 — recording adapter pattern</h2>
+<p class="subtitle">External APIs (Anthropic, ElevenLabs, Replicate) are expensive and non-deterministic. Tests must run offline against fixtures. How does record/replay work?</p>
+
+<div class="section">
+  <h3>Three modes</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Mode</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Behavior</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">When</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>PERSONAE_GEN_MODE=replay</code></td><td style="padding: 0.5rem 0.85rem;">Look up fixture by scenario; throw if missing</td><td style="padding: 0.5rem 0.85rem;">CI default · most local test runs</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>PERSONAE_GEN_MODE=record</code></td><td style="padding: 0.5rem 0.85rem;">Make live API call; write fixture by scenario</td><td style="padding: 0.5rem 0.85rem;">Dev machine; <code>pnpm record</code></td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>PERSONAE_GEN_MODE=live</code></td><td style="padding: 0.5rem 0.85rem;">Make live API call; no recording</td><td style="padding: 0.5rem 0.85rem;">Production daemon · default</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Three keying options</h3>
+
+  <!-- Option A: Hash-based -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(A) Hash-based — auto-key by request payload SHA</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">AUTOMATIC</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Adapter computes <code>SHA256(JSON.stringify(request))</code>. Replay = hash matches a fixture file. Record = write a new fixture under <code>fixtures/&lt;hash&gt;.json</code>.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Zero test-author overhead — works invisibly</li>
+          <li>Same input → same fixture deterministically</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Fixture filenames are opaque hashes — review by reading is impossible</li>
+          <li>Tiniest prompt change → different hash → orphaned fixture</li>
+          <li>Fixtures pile up over time, hard to clean</li>
+          <li>No guidance on what scenario this fixture represents</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option B: Scenario-based -->
+  <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #34c759;">(B) Scenario-based — explicit name from test code</h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Test author names each scenario explicitly. Adapter stores fixture under <code>fixtures/&lt;adapter&gt;/&lt;scenario&gt;.json</code>. In replay mode, scenario name is the lookup key. Calls without scenario name throw in test mode.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5; overflow-x: auto;">// In test code
+import { withScenario } from "@personae/generation/test-utils";
+
+await withScenario("maya_replies_to_first_dm", async () =&gt; {
+  const result = await generation.generateReply({
+    avatarId: testAvatar.id,
+    personId: testPerson.id,
+    incoming: { text: "hey", ... },
+  });
+  expect(result.text).toMatch(/^[a-z]/);  // lowercase voice rule
+});
+
+// Fixture saved to:
+// tests/__fixtures__/anthropic/maya_replies_to_first_dm.json</pre>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Fixture filenames are human-readable — reviewers know what each test exercises</li>
+          <li>Test failures point at a named scenario, not a hex hash</li>
+          <li>Fixtures organize naturally by feature</li>
+          <li>Easy to clean up — search by name, delete obsolete</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Test author has to name scenarios — small overhead</li>
+          <li>Scenario name collisions need attention (linter helps)</li>
+          <li>Doesn't auto-detect "request changed, fixture stale"</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option C: Hybrid -->
+  <div style="background: var(--bg-secondary); border: 2px solid #5856d6; border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #5856d6;">(C) Hybrid — scenario name + content hash check</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RIGOROUS</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Scenario-named files (option B) plus a request-hash stored inside each fixture. On replay, verify the current request matches the recorded hash; warn if not (fixture stale, re-record needed).
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Catches stale fixtures automatically</li>
+          <li>Forces record-mode rerun when prompt changes</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Marginal benefit over (B) for v1 — stale fixtures get caught at PR review anyway</li>
+          <li>More mechanism in the adapter</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Fixture format</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">// tests/__fixtures__/anthropic/maya_replies_to_first_dm.json
+{
+  "scenario": "maya_replies_to_first_dm",
+  "recorded_at": "2026-05-03T14:22:00Z",
+  "request": {
+    "model": "claude-sonnet-4-6",
+    "messages": [/* sanitized — no API keys */],
+    "tools": [{ "name": "submit_reply", ... }],
+    "tool_choice": { "type": "tool", "name": "submit_reply" }
+  },
+  "response": {
+    "id": "msg_01ABCDEF...",
+    "type": "message",
+    "content": [
+      {
+        "type": "tool_use",
+        "name": "submit_reply",
+        "input": {
+          "reasoning": "User said 'hey' — casual greeting...",
+          "reply": "heyy",
+          "extracted_facts": []
+        }
+      }
+    ],
+    "usage": { "input_tokens": 1850, "output_tokens": 92 }
+  }
+}</pre>
+</div>
+
+<div class="section">
+  <h3>Sanitization on record</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    Before writing a fixture file:
+  </p>
+
+  <ul style="line-height: 1.7;">
+    <li><strong>Strip Authorization headers</strong> from request copy</li>
+    <li><strong>Strip <code>x-api-key</code></strong> if present</li>
+    <li><strong>Pre-commit lint</strong> — <code>scripts/lint-fixtures.ts</code> grep for <code>sk-ant-</code> / <code>sk-</code> / API-key patterns; fail commit if found</li>
+    <li><strong>User message contents stay</strong> — they're test data (synthetic personas, fake user messages)</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>The adapter wrappers</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">// @personae/generation/src/adapters/anthropic.ts
+import Anthropic from "@anthropic-ai/sdk";
+
+export interface AnthropicAdapter {
+  messages: {
+    create(params: MessageCreateParams, scenario?: string): Promise&lt;MessageResponse&gt;;
+  };
+}
+
+export function createAnthropicAdapter(opts: { apiKey?: string }): AnthropicAdapter {
+  const mode = process.env.PERSONAE_GEN_MODE ?? "live";
+  const client = new Anthropic({ apiKey: opts.apiKey });
+
+  return {
+    messages: {
+      async create(params, scenario) {
+        if (mode === "replay") {
+          if (!scenario) throw new Error("scenario name required in replay mode");
+          return await loadFixture("anthropic", scenario);
+        }
+        const response = await client.messages.create(params);
+        if (mode === "record") {
+          if (!scenario) throw new Error("scenario name required in record mode");
+          await saveFixture("anthropic", scenario, params, response);
+        }
+        return response;
+      },
+    },
+  };
+}
+
+// Same pattern for elevenlabs, replicate adapters.</pre>
+</div>
+
+<div class="section">
+  <h3>Pick</h3>
+  <div class="options">
+    <div class="option" data-choice="b-scenario" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Scenario-based — explicit name from test code <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>Human-readable fixture filenames. Test authors name scenarios. Easy review and cleanup.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="a-hash" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>Hash-based — auto-key by request payload</h3>
+        <p>Zero overhead but opaque filenames. Fixtures pile up.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="c-hybrid" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>Hybrid — scenario name + content hash check</h3>
+        <p>(B) plus a stale-fixture warning when request differs from recorded.</p>
+      </div>
+    </div>
+  </div>
+</div>

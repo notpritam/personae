@@ -109,6 +109,18 @@ Each decision links to the discussion notes that justify it. If a decision confl
 | 56 | **Memory D8 — schema versioning.** Each file has a header (`<!-- facts.md schema v2 -->` / `// schema v1`). On load: detect mismatch → run forward-only migration → write back. Migrations at `@personae/memory/src/migrations/migrate_<from>_to_<to>.ts`. `schema_migrations` SQLite table tracks runs. | Locked inline. |
 | 57 | **Memory D9 — recovery / repair.** Startup `verifyConsistency()` checks identity_map ↔ SQLite cache drift, identity_map ↔ people folders, schema versions. Auto-fixes safe issues (rebuild cache from disk), surfaces unsafe ones (orphaned folders) to operator. Never auto-deletes. CLI `personae repair --verbose` for manual run. | Locked inline. |
 
+### Generation sub-spec (decisions during brainstorm)
+
+| # | Decision | Notes |
+|---|---|---|
+| 58 | **Generation D1 — structured output via tool use.** Define tool (e.g. `submit_reply`) with JSON schema; force via `tool_choice`. Reusable across all 4+ structured calls (reply, caption, distillSummary, distillLessons). Schema-enforced at API level. | Diagram pending. |
+| 59 | **Generation D2 — prompt caching with cached prefix + dynamic suffix.** System message is split: cached portion (identity, backstory, voice_rules, forbidden_topics, task, tools) + dynamic portion (person_context). User message holds chat history + new message. ~40-60% input token savings on cache hits. Build-id appended to cached portion to force invalidation when persona/voice/flux change. | Diagram pending. |
+| 60 | **Generation D3 — voice rules enforcer.** YAML frontmatter in `voice.md` defines 6 rule categories: casing, punctuation, emoji limits, banned phrases, catchphrase frequency caps, length. Deterministic regex/count enforcement post-generation. First fail → regenerate with violations in re-prompt. Second fail → escalate to HIL queue with `voice_rule_fail: true`. Catchphrase counter increments only after successful send. SQLite `catchphrase_usage(avatar_id, date, phrase, count)` table. | Diagram pending. |
+| 61 | **Generation D4 — recording adapter pattern, scenario-based.** Three modes via env: `replay` (CI default), `record` (dev machine), `live` (production). Fixtures at `tests/__fixtures__/<adapter>/<scenario>.json`. Test author names each scenario; calls without scenario throw in test mode. Sanitization on record strips API keys; pre-commit lint rejects `sk-` patterns. | Diagram pending. |
+| 62 | **Generation pivot — Claude calls via Claude Agent SDK, not Anthropic API key.** v1 hard-requires Claude Code to be installed + authenticated on the operator's machine. Adapter becomes `claude-code-adapter` wrapping `@anthropic-ai/claude-code`. No Anthropic API key in `config.json`. Onboarding wizard verifies Claude Code presence + auth. ElevenLabs and Replicate / fal still use API keys (separate services). | Major pivot — saves operator from API key handling. Cost tracking now only EL + Replicate. |
+| 63 | **Generation D5 — error handling: classified by category.** Transient (timeout / 429 / 5xx) → exponential backoff with jitter, 3 attempts. Content-policy refusal → no retry, surface to HIL with reason. Schema violation → retry once with stricter prompt, then HIL. Auth → pause avatar + dashboard alert + no retry until operator fixes. Code bug → crash loud + audit_log + alert. Per-adapter concurrency cap (Claude=5 / EL=3 / Replicate=2 default), operator-tunable. | Content-policy row mostly defensive given SFW-only scope. |
+| 64 | **Orchestrator architecture — Hybrid (TypeScript core + Claude Advisor).** Deterministic loop in TS: cron tick, action claim, HIL gate, retry, recovery, persistence. Claude Code (via Agent SDK) callable as a one-shot Advisor for fuzzy decisions: proactive-reach-out, fact-conflict-resolution, pattern-recognition-from-operator-edits. v2 adds persona-drift detection. Advisor calls are bounded (one-shot, not persistent session) — predictable cost, every call audit-logged with input/output. Pure-Claude-Code-as-orchestrator (option B) deferred indefinitely. | Resolves user's "we can have Claude Code session managing everything" pitch. Advisor lives as method on `@personae/generation` Generator interface; called by Orchestrator. |
+
 ---
 
 ## Open decisions / questions
@@ -152,6 +164,11 @@ Visual artifacts produced during brainstorming. Each is a self-contained HTML fi
 | 017 | [memory-fact-provenance-validator.html](diagrams/017-memory-fact-provenance-validator.html) | Memory sub-spec D5 amendment: enriched provenance + Validator (30min interval + on-msg + manual) | Approved |
 | 018 | [memory-cold-summarizer.html](diagrams/018-memory-cold-summarizer.html) | Memory sub-spec D6: hybrid daily/50-msg schedule + two-section AUTO/OPERATOR preservation | Approved |
 | 019 | [memory-manual-merge.html](diagrams/019-memory-manual-merge.html) | Memory sub-spec D7: 13-step merge + 7-day undo + auto-resolve toggle | Approved |
+| 020 | [generation-structured-output.html](diagrams/020-generation-structured-output.html) | Generation D1: tool-use API for schema-enforced structured output | Approved |
+| 021 | [generation-prompt-template.html](diagrams/021-generation-prompt-template.html) | Generation D2: cached prefix + dynamic suffix prompt structure | Approved |
+| 022 | [generation-voice-rules.html](diagrams/022-generation-voice-rules.html) | Generation D3: 6 rule categories + YAML frontmatter + retry-then-HIL | Approved |
+| 023 | [generation-recording-adapter.html](diagrams/023-generation-recording-adapter.html) | Generation D4: scenario-based fixture recording for offline CI | Approved |
+| 024 | [generation-error-handling.html](diagrams/024-generation-error-handling.html) | Generation D5: error categories + retry/backoff + concurrency cap | Approved |
 
 ---
 

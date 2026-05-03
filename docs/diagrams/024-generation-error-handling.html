@@ -1,0 +1,157 @@
+<h2>Generation sub-spec · decision 5 of ~11 — error handling / retry / backoff</h2>
+<p class="subtitle">Calls fail. Some are transient (rate limit, timeout). Some are permanent (content policy refusal). Some need operator attention (auth expired). The strategy.</p>
+
+<div class="section">
+  <h3>Error categories</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Category</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Examples</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Strategy</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><strong>Transient — retryable</strong></td><td style="padding: 0.5rem 0.85rem;">network timeout · 429 rate limit · 503 service unavailable · transient SDK errors</td><td style="padding: 0.5rem 0.85rem;">Exponential backoff with jitter, 3 attempts</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><strong>Permanent — content policy</strong></td><td style="padding: 0.5rem 0.85rem;">Claude refuses to generate (e.g. detected manipulation prompt)</td><td style="padding: 0.5rem 0.85rem;">No retry. Surface to HIL with refusal reason. Operator reviews persona/prompt for issue.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><strong>Permanent — schema violation</strong></td><td style="padding: 0.5rem 0.85rem;">Claude's tool-use output doesn't validate against the schema (rare with tool_choice)</td><td style="padding: 0.5rem 0.85rem;">Retry once with stricter prompt. Then surface to HIL.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><strong>Auth — operator action</strong></td><td style="padding: 0.5rem 0.85rem;">Claude Code session expired · ElevenLabs key revoked · Replicate quota</td><td style="padding: 0.5rem 0.85rem;">Pause the avatar. Dashboard alert. No retry until operator fixes.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><strong>Code bug</strong></td><td style="padding: 0.5rem 0.85rem;">SDK throws on invalid params · TS type mismatch</td><td style="padding: 0.5rem 0.85rem;">No retry. Crash loud, audit_log error, dashboard alert.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Retry/backoff config</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">// @personae/generation/src/retry.ts
+const RETRY_CONFIG = {
+  maxAttempts: 3,
+  baseDelayMs: 500,
+  maxDelayMs: 30_000,
+  // Exponential backoff: 500ms, 1500ms, 4500ms (with ±25% jitter)
+  multiplier: 3,
+  jitterRatio: 0.25,
+};
+
+function isRetryable(err: unknown): boolean {
+  if (err instanceof TimeoutError) return true;
+  if (err instanceof RateLimitError) return true;
+  if (err instanceof TransientServerError) return true;  // 5xx
+  if (err instanceof NetworkError) return true;
+  return false;
+}
+
+function isContentPolicyRefusal(err: unknown): boolean {
+  // Claude returned a refusal (e.g. via stop_reason="refusal" or content-policy block)
+  if (err instanceof ContentPolicyError) return true;
+  return false;
+}
+
+function isAuthError(err: unknown): boolean {
+  if (err instanceof AuthError) return true;     // 401, 403
+  if (err instanceof QuotaExceededError) return true;
+  return false;
+}</pre>
+</div>
+
+<div class="section">
+  <h3>The retry-and-classify wrapper</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">async function withRetry&lt;T&gt;(
+  fn: () =&gt; Promise&lt;T&gt;,
+  ctx: { avatarId: AvatarId; opName: string }
+): Promise&lt;T&gt; {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt &lt;= RETRY_CONFIG.maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+
+      if (isContentPolicyRefusal(err)) {
+        await audit({ avatarId: ctx.avatarId, op: ctx.opName, error: "content_policy", attempt });
+        throw new RefusalEscalation(err);  // caller queues to HIL with refusal reason
+      }
+
+      if (isAuthError(err)) {
+        await pauseAvatar(ctx.avatarId, `auth: ${err.message}`);
+        await dashboardAlert({ severity: "blocking", avatarId: ctx.avatarId, ...err });
+        throw err;
+      }
+
+      if (!isRetryable(err) || attempt === RETRY_CONFIG.maxAttempts) {
+        await audit({ avatarId: ctx.avatarId, op: ctx.opName, error: String(err), attempt, final: true });
+        throw err;
+      }
+
+      const delay = computeBackoff(attempt);  // exponential + jitter
+      await audit({ avatarId: ctx.avatarId, op: ctx.opName, error: String(err), attempt, retrying_in_ms: delay });
+      await sleep(delay);
+    }
+  }
+  throw lastErr;
+}</pre>
+</div>
+
+<div class="section">
+  <h3>Concurrency cap (locking inline since related)</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    Anthropic / Claude Code subscription tier rate limits matter. Generation maintains a per-adapter concurrency cap (default 5 concurrent calls) implemented via <code>p-limit</code>. Excess calls queue. Dashboard shows queue depth + average wait time per adapter. Cap is operator-tunable in <code>config.json</code>.
+  </p>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.85rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5;">// per adapter, per backend process
+const claudeLimit = pLimit(config.generation.claudeConcurrency ?? 5);
+const elevenlabsLimit = pLimit(config.generation.elevenlabsConcurrency ?? 3);
+const replicateLimit = pLimit(config.generation.replicateConcurrency ?? 2);</pre>
+</div>
+
+<div class="section">
+  <h3>Where errors surface to the operator</h3>
+
+  <ul style="line-height: 1.7;">
+    <li><strong>HIL queue</strong> — refusals, schema violations on retry exhaustion. Item shows "draft failed: &lt;reason&gt;" and lets operator skip / regenerate manually / edit-by-hand.</li>
+    <li><strong>Dashboard alert banner</strong> — auth errors (Claude Code session expired, EL key revoked, Replicate quota). Persistent until resolved.</li>
+    <li><strong>Audit log</strong> — every retry attempt + final failure logged. Operator can pull the trail later.</li>
+    <li><strong>Per-avatar pause state</strong> — auth errors auto-pause the avatar. Operator must "resume" after fixing.</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve retry+backoff+concurrency strategy</h3>
+        <p>Lock 3 attempts with exponential backoff + jitter for transient. No-retry-with-HIL-surface for refusals. Pause-with-alert for auth. Per-adapter concurrency cap (Claude=5 / EL=3 / Replicate=2) — operator-tunable. Move to next decision (image gen prompt or wrap remaining inline).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="more-attempts" onclick="toggleSelect(this)">
+      <div class="letter">+</div>
+      <div class="content">
+        <h3>More retry attempts / longer backoff</h3>
+        <p>e.g. 5 attempts with 60s max backoff. More resilient to extended outages. Slower failure mode.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="auto-revive" onclick="toggleSelect(this)">
+      <div class="letter">⊕</div>
+      <div class="content">
+        <h3>Auto-resume on auth-fixable errors</h3>
+        <p>e.g. detect Claude Code session expired, prompt operator to re-auth in-app, auto-resume avatar. Smoother UX, more mechanism.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust-concurrency" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Different concurrency caps</h3>
+        <p>Different defaults, e.g. Claude=10 / EL=5 / Replicate=3, or per-avatar caps instead of global. Tell me.</p>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,160 @@
+<h2>Generation sub-spec · decision 2 of ~11 — prompt template + caching</h2>
+<p class="subtitle">What goes in the system prompt, in what order, and where do we set the cache breakpoint to save input tokens?</p>
+
+<div class="section">
+  <h3>The recommended structure</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    Anthropic prompt caching lets us mark a prefix of the system prompt as cacheable (5-min TTL). For an active avatar handling many messages per hour, this can save <strong>~40–60% of input tokens</strong>. The trick: put everything that's stable for the avatar before the cache breakpoint, and everything that changes per-conversation after.
+  </p>
+
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; margin-top: 0.85rem;">
+    <pre style="background: var(--bg-tertiary); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto; margin: 0;">═══ CACHED PREFIX  (5-min TTL · ~1500 tokens · reused across same-avatar calls) ═══
+
+system role, with cache_control: { type: "ephemeral" }
+{
+  &lt;identity&gt;You are {persona.name}.&lt;/identity&gt;
+
+  &lt;backstory&gt;
+  {persona.md backstory section}
+  &lt;/backstory&gt;
+
+  &lt;voice_rules&gt;
+  {voice.md content — lowercase only, no periods, max 3 emojis, etc.}
+  &lt;/voice_rules&gt;
+
+  &lt;forbidden_topics&gt;
+  {persona.md forbidden_topics block}
+  &lt;/forbidden_topics&gt;
+
+  &lt;task&gt;
+  Reply as {persona.name}. Match voice rules exactly. Never break character.
+  Use the submit_reply tool with reasoning, reply, and any new facts to extract.
+  Do NOT extract emotional vulnerabilities, spending behavior, or pressure points.
+  &lt;/task&gt;
+}
+
+tools: [{
+  name: "submit_reply",
+  input_schema: { reasoning, reply, extracted_facts },
+  description: "..."
+}]
+
+═══ CACHE BREAKPOINT ═══════════════════════════════════════════════════════════
+
+system role (continuation, NOT cached · ~800-1500 tokens · changes per person)
+{
+  &lt;person_context handle="@user447"&gt;
+    &lt;facts&gt;{people/&lt;id&gt;/facts.md}&lt;/facts&gt;
+    &lt;likes&gt;{likes.md AUTO + OPERATOR}&lt;/likes&gt;
+    &lt;dislikes&gt;{dislikes.md}&lt;/dislikes&gt;
+    &lt;boundaries&gt;{boundaries.md}&lt;/boundaries&gt;
+    &lt;dont_do&gt;{dont_do.md}&lt;/dont_do&gt;
+    &lt;timeline_recent&gt;{tail of timeline.md — 5 entries normal, 15 on reactivation}&lt;/timeline_recent&gt;
+    &lt;lessons_tail&gt;{tail of avatars/&lt;name&gt;/lessons.md}&lt;/lessons_tail&gt;
+    &lt;state&gt;{mood, last_topic, msg_count, last_seen}&lt;/state&gt;
+  &lt;/person_context&gt;
+}
+
+═══ USER MESSAGE  (~50-500 tokens · fully dynamic) ═════════════════════════════
+
+user role
+{
+  &lt;conversation_recent&gt;
+    [10 turns rendered as: in: "..." | out: "..."]
+  &lt;/conversation_recent&gt;
+
+  &lt;new_message&gt;
+  {the incoming message text}
+  &lt;/new_message&gt;
+}
+
+═══════════════════════════════════════════════════════════════════════════════</pre>
+  </div>
+</div>
+
+<div class="section">
+  <h3>What goes where, and why</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Block</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Cached?</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Why placed here</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">identity / backstory / voice_rules / forbidden_topics / task / tools</td><td style="padding: 0.5rem 0.85rem; color: var(--success);">YES — cached prefix</td><td style="padding: 0.5rem 0.85rem;">These change only when operator edits persona/voice/flux. Hour-to-hour stable. Bulk of the prompt.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">person_context (facts, likes, dislikes, boundaries, dont_do, timeline, lessons_tail, state)</td><td style="padding: 0.5rem 0.85rem; color: var(--warning);">NO — dynamic</td><td style="padding: 0.5rem 0.85rem;">Different per-person. Updates on every fact extraction, validator run, summarizer run, trainer run. Cache miss every time.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">conversation_recent + new_message</td><td style="padding: 0.5rem 0.85rem; color: var(--warning);">NO — fully dynamic</td><td style="padding: 0.5rem 0.85rem;">Changes every message. User role keeps it separated from the persona-level instructions.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Cost — concrete numbers (Sonnet 4.6 pricing)</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Scenario</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Cached prefix</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Dynamic input</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Cost per reply (input only)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">No caching (option A below)</td><td style="padding: 0.5rem 0.85rem;">— (paid every time)</td><td style="padding: 0.5rem 0.85rem;">~3500 tokens × $3/M</td><td style="padding: 0.5rem 0.85rem;">~$0.0105</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">First call after cache TTL miss</td><td style="padding: 0.5rem 0.85rem;">1500 tok at $3.75/M (cache write)</td><td style="padding: 0.5rem 0.85rem;">~2000 tok at $3/M</td><td style="padding: 0.5rem 0.85rem;">~$0.0116</td></tr>
+      <tr style="border-top: 1px solid var(--border); background: var(--selected-bg);"><td style="padding: 0.5rem 0.85rem; font-weight: 700;">Cache hit (option B — typical)</td><td style="padding: 0.5rem 0.85rem;">1500 tok at $0.30/M</td><td style="padding: 0.5rem 0.85rem;">~2000 tok at $3/M</td><td style="padding: 0.5rem 0.85rem; font-weight: 700;">~$0.0064 (-40%)</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-secondary);">
+    For an avatar handling 100 messages/day with cache hits dominating, that's $640/year saved per active avatar vs no caching. Free open-source tool, but the operator's API bill matters.
+  </p>
+</div>
+
+<div class="section">
+  <h3>Cache invalidation</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    Cache TTL is 5 minutes. It auto-invalidates on:
+  </p>
+
+  <ul style="line-height: 1.7;">
+    <li>5 minutes of no calls for that prefix</li>
+    <li>Operator edits <code>persona.md</code> / <code>voice.md</code> / <code>flux.md</code> — Generation invalidates by appending a build-id to the cached portion</li>
+    <li>Tool schema changes (rare — only on Generation upgrades)</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>Pick</h3>
+  <div class="options">
+    <div class="option" data-choice="b-cached" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Cached prefix + dynamic suffix <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>System message split: cached (persona+voice+forbidden+task+tools) + dynamic (person_context). User message holds chat + new message. ~40-60% input token savings.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="a-no-cache" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>No caching — single system message</h3>
+        <p>Simpler. Pay full input tokens every call. Acceptable for low-volume avatars.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Adjust the breakpoint or block ordering</h3>
+        <p>e.g. cache the person_context too (smaller cache hit rate), break ordering differently, etc. Tell me.</p>
+      </div>
+    </div>
+  </div>
+</div>

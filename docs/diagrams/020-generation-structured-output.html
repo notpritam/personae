@@ -1,0 +1,205 @@
+<h2>Generation sub-spec · decision 1 of ~11 — structured output mechanism</h2>
+<p class="subtitle">Every Claude call in this subsystem returns structured data — <code>{reasoning, reply, extracted_facts}</code>, or <code>{summary_delta}</code>, or <code>{lesson_delta}</code>. How do we get reliable structure out of Claude?</p>
+
+<div class="section">
+  <h3>What needs structured output</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Call</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Returns</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>generateReply</code></td><td style="padding: 0.5rem 0.85rem;">{reasoning, reply, extracted_facts}</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>generateCaption</code></td><td style="padding: 0.5rem 0.85rem;">{reasoning, caption}</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>distillSummary</code></td><td style="padding: 0.5rem 0.85rem;">{likes_delta, dislikes_delta, timeline_delta}</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>distillLessons</code></td><td style="padding: 0.5rem 0.85rem;">{per_user: Map, per_avatar: LessonDelta}</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Three options</h3>
+
+  <!-- Option A: XML tags + post-parse -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(A) XML tags + regex post-parse</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">SIMPLEST</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Prompt asks Claude to wrap each output field in named XML tags. We post-parse with regex. No SDK gymnastics. Anthropic's recommended pattern.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5; overflow-x: auto;">// system prompt asks for:
+&lt;reasoning&gt;{my thinking}&lt;/reasoning&gt;
+&lt;reply&gt;{the actual message}&lt;/reply&gt;
+&lt;extracted_facts&gt;
+  &lt;fact k="job" v="software engineer" confidence="stated" /&gt;
+  &lt;fact k="pets" v="dog Rex" confidence="stated" /&gt;
+&lt;/extracted_facts&gt;</pre>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Trivial to implement — just regex on the response</li>
+          <li>Streamable — can show <code>&lt;reply&gt;</code> tokens to operator as they arrive</li>
+          <li>Claude 4.x is exceptionally reliable at following XML tag instructions</li>
+          <li>Easy to extend — add a new tag, parse it</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Parser failures possible if Claude omits a tag (rare, but real) — needs retry logic</li>
+          <li>No type-system enforcement of the schema</li>
+          <li>Embedded JSON inside tags (for facts list) needs a separate JSON.parse</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option B: Tool use -->
+  <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #34c759;">(B) Tool use — schema-enforced output</h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Define a tool (e.g. <code>submit_reply</code>) with a typed JSON schema. Set <code>tool_choice: {type: "tool", name: "submit_reply"}</code> to force the call. Claude returns a typed tool-use block. Strongly typed at the API level.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5; overflow-x: auto;">// SDK-side, with Anthropic SDK
+const tools = [{
+  name: "submit_reply",
+  description: "Submit the avatar's reply with reasoning and extracted facts.",
+  input_schema: {
+    type: "object",
+    required: ["reasoning", "reply", "extracted_facts"],
+    properties: {
+      reasoning: { type: "string", description: "Why this reply, given persona+context" },
+      reply: { type: "string", description: "The actual message to send" },
+      extracted_facts: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["k","v","confidence","evidence"],
+          properties: {
+            k: { type: "string", enum: ["location","job","family","pets","hobbies","preferences"] },
+            v: { type: "string", maxLength: 200 },
+            confidence: { type: "string", enum: ["stated","inferred","low"] },
+            evidence: { type: "string" }
+          }
+        }
+      }
+    }
+  }
+}];
+
+const resp = await client.messages.create({
+  model: "claude-sonnet-4-6",
+  tools,
+  tool_choice: { type: "tool", name: "submit_reply" },
+  messages: [...]
+});</pre>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Schema enforced at API level — Anthropic validates before responding</li>
+          <li>Reliable structured output — can't get malformed JSON</li>
+          <li>Self-documenting — tool description doubles as part of the prompt</li>
+          <li>Type-system friendly — schema → TS types via codegen</li>
+          <li>Same pattern works for every structured call (reply, caption, summary, lessons)</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Slightly higher prompt overhead (tool schema is tokens)</li>
+          <li>Streaming the reply field is harder — tool-use returns the whole block at once typically</li>
+          <li>Marginally more complex to set up than XML tags</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option C: JSON mode -->
+  <div style="background: var(--bg-secondary); border: 2px solid #5856d6; border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #5856d6;">(C) JSON-blob output — single JSON object as the response</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">SIMPLE-ISH</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Prompt asks Claude to output ONLY a JSON object with given fields. No tool, no XML. <code>JSON.parse</code> the response.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>One <code>JSON.parse</code>, done</li>
+          <li>Schema lives in the prompt</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Claude occasionally adds prose before/after the JSON ("Sure, here is the JSON: { ... }") — needs sanitization</li>
+          <li>No schema enforcement at API level</li>
+          <li>Harder to extend (have to update prompt + parser together)</li>
+          <li>Less reliable than B for production-grade structured output</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Why I lean (B)</h3>
+
+  <ol style="line-height: 1.7;">
+    <li>We have 4+ structured calls (reply, caption, distillSummary, distillLessons). Tool-use's pattern reuses cleanly across all of them.</li>
+    <li>Schema-enforcement-at-API-level is genuinely reliable. We're going to invoke this thousands of times per avatar — even 0.1% parse failure rate is operator pain.</li>
+    <li>Tool descriptions double as prompt — keeps the schema and the instruction adjacent.</li>
+    <li>Type-safe: schema → TS types via JSON-schema codegen → both ends agree.</li>
+    <li>Streaming the reply isn't critical for v1 (HIL gates everything anyway). Can stream-fallback to (A) for non-tool calls if we ever need it.</li>
+    <li>Anthropic SDK has first-class support — the implementation surface is small.</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Pick one</h3>
+  <div class="options">
+    <div class="option" data-choice="a-xml" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>XML tags + regex post-parse</h3>
+        <p>Simplest. Streamable. Claude 4.x is reliable at tags. Parser failures rare but possible.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="b-tools" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Tool use — schema-enforced output <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>Schema validated at API level. Reliable. Reuses across all 4+ structured calls. Slightly higher overhead.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="c-json" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>JSON-blob output</h3>
+        <p>Simple but Claude can add prose around the JSON. Less reliable.</p>
+      </div>
+    </div>
+  </div>
+</div>
