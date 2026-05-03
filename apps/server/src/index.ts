@@ -8,6 +8,7 @@ import { readConfig } from "./config.js";
 import { info } from "./log.js";
 import { health } from "./routes/health.js";
 import { config as configRoute } from "./routes/config.js";
+import { avatars } from "./routes/avatars.js";
 
 async function main(): Promise<void> {
   await initDb();
@@ -17,6 +18,7 @@ async function main(): Promise<void> {
   const app = new Hono();
   app.route("/health", health);
   app.route("/config", configRoute);
+  app.route("/avatars", avatars);
 
   serve({ fetch: app.fetch, port }, () => info("listening", { port, url: `http://localhost:${port}` }));
 }
