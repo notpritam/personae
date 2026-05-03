@@ -1,0 +1,214 @@
+<h2>Memory Store sub-spec · decision 4 of ~10 — context bundle composition</h2>
+<p class="subtitle">When the orchestrator says "generate Maya's reply," exactly what gets loaded and stuffed into the Claude system prompt? This is the cost-vs-quality knob.</p>
+
+<div class="section">
+  <h3>What's always in the bundle (locked)</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Source</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Inclusion</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Approx tokens</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>persona.md</code> — backstory + forbidden topics</td><td style="padding: 0.5rem 0.85rem;">always full</td><td style="padding: 0.5rem 0.85rem;">800–1500</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>voice.md</code> — voice rules</td><td style="padding: 0.5rem 0.85rem;">always full</td><td style="padding: 0.5rem 0.85rem;">200–400</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>people/&lt;id&gt;/facts.md</code></td><td style="padding: 0.5rem 0.85rem;">always full</td><td style="padding: 0.5rem 0.85rem;">100–500</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>people/&lt;id&gt;/likes.md · dislikes.md · boundaries.md</code></td><td style="padding: 0.5rem 0.85rem;">always full</td><td style="padding: 0.5rem 0.85rem;">300–800</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>people/&lt;id&gt;/state.json</code> — mood, last topic, msg count</td><td style="padding: 0.5rem 0.85rem;">always full</td><td style="padding: 0.5rem 0.85rem;">50–100</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;"><code>platforms/&lt;p&gt;/&lt;h&gt;/state.json</code></td><td style="padding: 0.5rem 0.85rem;">always full</td><td style="padding: 0.5rem 0.85rem;">50–100</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">incoming message</td><td style="padding: 0.5rem 0.85rem;">always full</td><td style="padding: 0.5rem 0.85rem;">5–200</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top: 0.85rem; font-size: 0.85rem; color: var(--text-secondary);">
+    These are summaries already (facts/likes/dislikes/boundaries). They were produced by the cold summarizer to be cheap to include in every prompt. Total fixed bundle: <strong>~1500–3500 tokens</strong>.
+  </p>
+</div>
+
+<div class="section">
+  <h3>What's variable — chat history and timeline</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    The only knobs are <code>chat.jsonl</code> (last N messages of the actual conversation) and <code>timeline.md</code> (relationship arc — milestones, transitions). How much of each to include is the decision.
+  </p>
+</div>
+
+<div class="section">
+  <h3>The three strategies</h3>
+
+  <!-- Option A: Fixed window -->
+  <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #34c759;">(A) Fixed window — last 10 messages + last 5 timeline entries</h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Tail the last 10 messages of <code>chat.jsonl</code>. Tail the last 5 entries of <code>timeline.md</code>. That's it.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li><strong>Predictable cost</strong> per reply — operator knows the bill</li>
+          <li>Simple to test — same bundle shape every time</li>
+          <li>Easy to debug "the reply was off" — the input is fixed</li>
+          <li>Total prompt: ~2000–4500 tokens — comfortably within Claude's effective context</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Long-gap reactivation: if user returns after 30 days, recent 10 msgs may be irrelevant — needs a separate "reactivation" rule (sub-extension below)</li>
+          <li>Multi-topic threads: 10 msgs may not capture the topic switch — same prompt cost, slightly worse quality</li>
+        </ul>
+      </div>
+    </div>
+
+    <p style="margin-top: 0.55rem; padding: 0.6rem 0.85rem; background: var(--selected-bg); border-left: 3px solid var(--selected-border); border-radius: 4px; font-size: 0.84rem;">
+      <strong>Sub-extension for v1:</strong> if <code>state.last_seen</code> is &gt; 7 days ago, switch to "reactivation mode" — last 10 msgs + last <strong>15</strong> timeline entries. Adds ~600 tokens, only on cold returns. Cheap and high-leverage.
+    </p>
+  </div>
+
+  <!-- Option B: Adaptive token budget -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(B) Adaptive — pack chat history up to a token budget</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">BEST QUALITY</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Set a target budget (e.g. 8000 tokens for the whole prompt). Always include fixed bundle. Then pack as many recent messages as fit under the remaining budget. Target maximum context use within the cap.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Best reply quality — model sees max relevant context</li>
+          <li>Cost has a hard ceiling — never exceeds budget</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Variable input means variable cost per reply — operator can't easily forecast</li>
+          <li>Tokenization on every call (Anthropic doesn't offer cheap pre-tokenize endpoint) — wasteful</li>
+          <li>"Why was that reply weird?" — input set varies, harder to debug</li>
+          <li>For most messages, last 10 is plenty — paying for context the model doesn't use</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option C: Time window -->
+  <div style="background: var(--bg-secondary); border: 2px solid #5856d6; border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #5856d6;">(C) Time window — last X hours of conversation</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RELATIONSHIP-AWARE</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Include all messages from the last X hours (e.g. 24h). Long-running thread = lots of context. Quiet day = a few. New thread = empty.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Naturally captures "active conversation" boundary</li>
+          <li>Skips reloading old irrelevant context</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Wide variance in input size — even more unpredictable than (B)</li>
+          <li>"I sent 80 messages at 3am" → 80-message prompt → expensive</li>
+          <li>"I sent one message in the last day" → effectively zero context</li>
+          <li>Edge case: 25-hour-old message right before the threshold — unstable behavior</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Recommended bundle structure (if you pick A)</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.15rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">// Claude system prompt template
+&lt;identity&gt;
+You are Maya.
+{persona.md tagline}
+&lt;/identity&gt;
+
+&lt;backstory&gt;
+{persona.md backstory section}
+&lt;/backstory&gt;
+
+&lt;voice_rules&gt;
+{voice.md full content}
+&lt;/voice_rules&gt;
+
+&lt;forbidden_topics&gt;
+{persona.md forbidden_topics block}
+&lt;/forbidden_topics&gt;
+
+&lt;person_context user="@user447"&gt;
+  &lt;facts&gt;{facts.md}&lt;/facts&gt;
+  &lt;likes&gt;{likes.md}&lt;/likes&gt;
+  &lt;dislikes&gt;{dislikes.md}&lt;/dislikes&gt;
+  &lt;boundaries&gt;{boundaries.md}&lt;/boundaries&gt;
+  &lt;timeline_recent&gt;{tail 5 of timeline.md}&lt;/timeline_recent&gt;
+  &lt;state&gt;{state.json — mood, last_topic, msg_count}&lt;/state&gt;
+&lt;/person_context&gt;
+
+&lt;conversation_recent&gt;
+{tail 10 of chat.jsonl rendered as turns}
+&lt;/conversation_recent&gt;
+
+&lt;new_message&gt;{incoming}&lt;/new_message&gt;
+
+&lt;task&gt;
+Reply as Maya. Match the voice rules.
+Then output a JSON of new facts to add to facts.md.
+Format: { "reply": "...", "extracted_facts": [...] }
+&lt;/task&gt;</pre>
+
+  <p style="margin-top: 0.75rem; font-size: 0.85rem; color: var(--text-secondary);">
+    XML tags help Claude attend to specific fields (Anthropic's recommended prompting pattern). Total: ~2500–4500 tokens for a typical reply. At Sonnet 4.6 input pricing, that's roughly $0.008–0.013 per reply.
+  </p>
+</div>
+
+<div class="section">
+  <h3>Pick one</h3>
+  <div class="options">
+    <div class="option" data-choice="a-fixed" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>Fixed window — last 10 msgs + last 5 timeline entries <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>Predictable cost. Simple. Plus a long-gap reactivation rule that expands timeline if last_seen &gt; 7 days.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="b-adaptive" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Adaptive — pack to token budget</h3>
+        <p>Best quality. Variable cost. Harder to debug.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="c-time-window" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>Time window — last X hours</h3>
+        <p>Natural conversation boundary. Most variable cost. Edge cases at threshold.</p>
+      </div>
+    </div>
+  </div>
+</div>

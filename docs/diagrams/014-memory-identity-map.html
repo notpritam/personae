@@ -1,0 +1,191 @@
+<h2>Memory Store sub-spec · decision 3 of ~10 — identity_map data structure</h2>
+<p class="subtitle">Where does the <code>(platform, handle) → person_id</code> mapping live? Three real options given decisions 1 (files = source of truth) and 2 (queue + flock).</p>
+
+<div class="section">
+  <h3>What identity_map needs to do</h3>
+
+  <ul style="line-height: 1.75;">
+    <li><strong>Lookup:</strong> given <code>(instagram, @user447)</code>, return <code>person_id</code> in &lt; 1ms. Hot path — runs on every inbound message.</li>
+    <li><strong>Insert:</strong> when a new handle appears that maps to a new or existing person.</li>
+    <li><strong>Reverse-lookup:</strong> given <code>person_id</code>, list all (platform, handle) pairs they're known by. Used by the operator merge UI and by cross-platform broadcasting (v2).</li>
+    <li><strong>Mass mutate (rare):</strong> on operator-confirmed merge, rewrite a batch of rows from <code>person_b</code> to <code>person_a</code>.</li>
+    <li><strong>Operator inspectability:</strong> nice-to-have. <code>cat identity_map.jsonl</code> shows the social graph at a glance.</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>The three options</h3>
+
+  <!-- Option A: jsonl only -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(A) jsonl file only — no SQLite cache</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">SIMPLEST</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      <code>~/.personae/avatars/maya/identity_map.jsonl</code> is the only place. Lookup loads the whole file (or maintains an in-memory hash map updated on changes). Insert appends a line. Merge rewrites the file (atomic rename).
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 0.55rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5; overflow-x: auto;">// identity_map.jsonl
+{"platform":"instagram","handle":"@user447","person_id":"prs_01HXY...","linked_at":"2026-04-12T18:30Z"}
+{"platform":"telegram","handle":"@john_doe","person_id":"prs_01HXY...","linked_at":"2026-04-22T12:00Z"}
+{"platform":"gmail","handle":"john@ex.com","person_id":"prs_01HXY...","linked_at":"2026-04-25T09:15Z"}</pre>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Single file — operator-friendly, git-diffable, trivially backed up</li>
+          <li>No "cache drift" risk — only one copy</li>
+          <li>Insert is just an append (atomic on POSIX for short lines)</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Linear scan unless we keep an in-memory hash — extra plumbing</li>
+          <li>In-memory hash needs careful invalidation if file is hand-edited externally</li>
+          <li>Reverse-lookup ("all handles for person X") = full scan every time</li>
+          <li>Slow at scale (10k+ identities) — fine for typical operator load</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option B: SQLite only -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff3b30; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff3b30;">(B) SQLite only — no jsonl file</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">CONFLICTS WITH DECISION 1</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Identity map lives only in SQLite (<code>identity_index</code> table). No <code>.jsonl</code> file. Fast queries, transactional updates.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 0.55rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5; overflow-x: auto;">CREATE TABLE identity_index (
+  avatar_id  TEXT NOT NULL,
+  platform   TEXT NOT NULL,
+  handle     TEXT NOT NULL,
+  person_id  TEXT NOT NULL,
+  linked_at  TIMESTAMP NOT NULL,
+  PRIMARY KEY (avatar_id, platform, handle)
+);
+CREATE INDEX idx_identity_person ON identity_index(avatar_id, person_id);</pre>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Fast forward and reverse lookups — both indexed</li>
+          <li>Transactional bulk updates (merge is one statement)</li>
+          <li>No file race conditions to worry about</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li><strong>Violates decision 1</strong> — no operator-readable file, can't <code>cat</code> the social graph</li>
+          <li>If SQLite gets corrupted, we lose the cross-platform identity links permanently</li>
+          <li>Backup = sqlite dump rather than folder copy</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option C: jsonl + SQLite cache -->
+  <div style="background: var(--bg-secondary); border: 2px solid var(--accent); border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: var(--accent);">(C) jsonl on disk + SQLite cache — both</h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED · CONSISTENT WITH DECISION 1</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      <code>identity_map.jsonl</code> on disk is canonical. SQLite <code>identity_index</code> table is a derived cache rebuilt from the file. On lookup, hit SQLite first. On write, append to the file (queue + flock), then update SQLite in the same queued task. On startup, verify SQLite matches file; rebuild from file if drift detected.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 0.55rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5; overflow-x: auto;">// pseudo: every write goes through this
+async function recordIdentity(avatarId, platform, handle, personId) {
+  await enqueueWithFlock(avatarId, identityMapPath, async () =&gt; {
+    const line = JSON.stringify({platform, handle, person_id, linked_at: now()});
+    await fs.appendFile(identityMapPath, line + '\n');
+    await db.run(
+      'INSERT OR REPLACE INTO identity_index(...) VALUES(...)',
+      [avatarId, platform, handle, personId, now()]
+    );
+  });
+}
+
+// startup recovery: detect drift
+async function verifyIdentityCache(avatarId) {
+  const fileEntries = await readJsonl(identityMapPath);
+  const dbEntries = await db.all('SELECT * FROM identity_index WHERE avatar_id = ?', avatarId);
+  if (!matches(fileEntries, dbEntries)) {
+    log.warn('identity cache drift — rebuilding from file');
+    await rebuildIdentityCache(avatarId);
+  }
+}</pre>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Forward + reverse lookups both fast (indexed in SQLite)</li>
+          <li>Hand-edit the file → next startup rebuilds cache automatically</li>
+          <li>Operator can <code>cat</code> the social graph any time</li>
+          <li>SQLite corruption = rebuild from file, zero data loss</li>
+          <li>Consistent with decision 1's pattern (file = canonical, SQLite = cache)</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Two writes per insert (file + DB) — but they're in the same queued task, so single failure point</li>
+          <li>Drift detection logic adds ~50 LOC for startup repair</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Why I lean (C)</h3>
+
+  <ol style="line-height: 1.7;">
+    <li>Decisions 1 and 2 already picked the file-source-of-truth + queue+flock pattern. (C) is the natural application of that pattern to identity_map.</li>
+    <li>Forward lookup is hot path — runs on every inbound message. Indexed in SQLite makes this trivially fast.</li>
+    <li>Reverse lookup matters for the merge UI (show all handles a person uses). Indexed is much better than scanning a file.</li>
+    <li>"Cache rebuilds from file on startup" is the universally-correct pattern for derived indexes.</li>
+    <li>A jsonl file is only a few hundred lines for a typical avatar — it's <em>nice to have</em> on disk for inspection but cheap to maintain.</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Pick one</h3>
+  <div class="options">
+    <div class="option" data-choice="a-jsonl-only" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>jsonl file only</h3>
+        <p>Single file. In-memory hash for fast lookup, rebuild on edit. Slow reverse-lookup. Simplest.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="b-sqlite-only" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>SQLite only</h3>
+        <p>No jsonl file. Fast queries. Conflicts with decision 1 (no operator-readable file).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="c-both" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>jsonl on disk + SQLite cache <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>File is canonical, SQLite is cache. Rebuilds on startup if drifted. Best of both.</p>
+      </div>
+    </div>
+  </div>
+</div>

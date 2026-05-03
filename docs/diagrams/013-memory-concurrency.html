@@ -1,0 +1,186 @@
+<h2>Memory Store sub-spec · decision 2 of ~10 — concurrency safety</h2>
+<p class="subtitle">With files as source of truth, multiple in-process writers can race. Pick the coordination model for safe writes.</p>
+
+<div class="section">
+  <h3>What's racing for the same files</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Writer</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Touches</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Pattern</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Inbox poller (per avatar, every 30s in v2)</td><td style="padding: 0.5rem 0.85rem;"><code>chat.jsonl</code> · <code>state.json</code></td><td style="padding: 0.5rem 0.85rem;">append + read-modify-write</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Orchestrator runAction (outbound)</td><td style="padding: 0.5rem 0.85rem;"><code>chat.jsonl</code> · <code>state.json</code></td><td style="padding: 0.5rem 0.85rem;">append + read-modify-write</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Fact extractor (after each reply)</td><td style="padding: 0.5rem 0.85rem;"><code>facts.md</code> (append)</td><td style="padding: 0.5rem 0.85rem;">append only</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Cold summarizer (daily)</td><td style="padding: 0.5rem 0.85rem;"><code>likes.md</code> · <code>dislikes.md</code> · <code>timeline.md</code></td><td style="padding: 0.5rem 0.85rem;">full rewrite</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Operator merge / hand-edit</td><td style="padding: 0.5rem 0.85rem;"><code>identity_map.jsonl</code> · any markdown</td><td style="padding: 0.5rem 0.85rem;">full rewrite (rare, but real)</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Identity lookup</td><td style="padding: 0.5rem 0.85rem;"><code>identity_map.jsonl</code></td><td style="padding: 0.5rem 0.85rem;">read</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top: 0.85rem; font-size: 0.86rem; color: var(--text-secondary);">
+    All of these run inside <strong>one Node process</strong> in v1. The race window is between async tasks, not OS processes. That's the key constraint that makes the simplest option viable.
+  </p>
+</div>
+
+<div class="section">
+  <h3>The three options</h3>
+
+  <!-- Option A: Per-avatar queue -->
+  <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #34c759;">(A) Per-avatar in-process write queue</h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Memory Store maintains an in-memory write queue per avatar (e.g. <code>p-queue</code> with concurrency=1 per key). Every write — append, read-modify-write, full rewrite — submits a task to that avatar's queue. Tasks run sequentially within an avatar, in parallel across avatars.
+    </p>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      For full rewrites (summarizer, merge): write to <code>&lt;file&gt;.tmp</code>, fsync, atomic <code>rename()</code>. POSIX rename is atomic on the same filesystem. Reader either sees old content or new content, never partial.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 0.55rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5; overflow-x: auto;">// pseudo
+const queues = new Map&lt;AvatarId, PQueue&gt;();
+
+async function enqueue&lt;T&gt;(avatarId: AvatarId, fn: () =&gt; Promise&lt;T&gt;) {
+  if (!queues.has(avatarId)) queues.set(avatarId, new PQueue({ concurrency: 1 }));
+  return queues.get(avatarId)!.add(fn);
+}
+
+// Append a message — serialized per avatar
+appendMessage(personId, platform, handle, msg) {
+  return enqueue(this.avatarId, async () =&gt; {
+    await fs.appendFile(chatPath(...), JSON.stringify(msg) + '\n');
+    await atomicRewrite(statePath(...), updateState(state, msg));
+  });
+}</pre>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Zero file-system lock primitives — no <code>flock</code>, no fcntl</li>
+          <li>Trivial to test — just submit tasks and assert order</li>
+          <li>Cross-avatar parallelism preserved (Maya and Zoe write independently)</li>
+          <li>Crash recovery is the file system's responsibility (atomic rename guarantees)</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Doesn't protect against an external process editing files (hand-edit is racy)</li>
+          <li>If we add multi-process workers later (e.g. separate generation worker), need to add advisory locks then</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option B: flock advisory locks -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(B) Per-file advisory locks (<code>flock</code>)</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">CROSS-PROCESS-SAFE</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Every writer acquires an exclusive <code>flock</code> on the file before writing, releases on completion. Works even across processes (e.g. backend + CLI command running at the same time). Standard POSIX primitive.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Cross-process safe — backend, CLI, ad-hoc scripts all coexist</li>
+          <li>Scales when we add multi-process worker pool later</li>
+          <li>Hand-edits are protected if the editor uses lock-respecting tooling (vim does, most do not)</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>More mechanism per call — every write becomes a 3-step dance (lock, write, unlock)</li>
+          <li>Needs a Node binding for <code>flock</code> (no native API)</li>
+          <li>Deadlock risk if locking order isn't disciplined (e.g. write-update of two files)</li>
+          <li>Most editors don't respect advisory locks anyway — protection vs hand-edit is partial</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option C: Hybrid -->
+  <div style="background: var(--bg-secondary); border: 2px solid var(--accent); border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: var(--accent);">(C) Hybrid — queue inside the process, <code>flock</code> for cross-process</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">FUTURE-PROOF</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Per-avatar queue inside the backend (option A) AND advisory <code>flock</code> on every write (option B). Backend coordinates with itself via the queue (cheap), and with any external process via the lock (rare).
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Both intra-process and cross-process safe</li>
+          <li>Future-proof for v2 multi-process additions</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Most expensive option to implement and test</li>
+          <li>Probably overkill for v1 (single-process backend + occasional hand-edit)</li>
+          <li>Two coordination layers to keep mentally synchronized</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Why I lean (A)</h3>
+
+  <ol style="line-height: 1.7;">
+    <li>v1 backend is one Node process. The only writers are async tasks inside that process. A queue is the natural primitive.</li>
+    <li>Atomic rename gives us crash safety for full rewrites — no separate locking needed for that.</li>
+    <li>Hand-edits are rare and the operator should pause the avatar before editing — that's a reasonable rule.</li>
+    <li>If/when we add multi-process workers in v2, we add <code>flock</code> at that boundary. Cost of upgrading: one wrapper around the file write functions.</li>
+    <li>Cross-avatar parallelism stays free — Maya and Zoe never block each other.</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Pick one</h3>
+  <div class="options">
+    <div class="option" data-choice="a-queue" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>Per-avatar in-process write queue <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>Simplest. Queue serializes writes per avatar. Atomic rename for full rewrites. Add <code>flock</code> later if needed.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="b-flock" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Per-file advisory locks (flock)</h3>
+        <p>Cross-process safe out of the gate. More mechanism per write. Useful if you anticipate v1 hand-edits + concurrent CLI commands.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="c-hybrid" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>Hybrid — queue + flock</h3>
+        <p>Both layers. Future-proof. Probably overkill for v1.</p>
+      </div>
+    </div>
+  </div>
+</div>

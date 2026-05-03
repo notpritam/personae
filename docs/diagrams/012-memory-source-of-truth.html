@@ -1,0 +1,160 @@
+<h2>Memory Store sub-spec · decision 1 of ~10 — source of truth</h2>
+<p class="subtitle">Files vs SQLite vs hybrid. This is the architectural cornerstone — every other decision (concurrency, recovery, schema evolution) follows from it.</p>
+
+<div class="section">
+  <h3>The three options</h3>
+
+  <!-- Option A -->
+  <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #34c759;">(A) Files are source of truth · SQLite is cache</h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Every per-person and per-platform record lives in <code>~/.personae/avatars/&lt;name&gt;/...</code> as <code>.md</code> / <code>.json</code> / <code>.jsonl</code>. SQLite holds <em>derived</em> data — <code>fan_index</code> for fast scans, <code>audit_log</code>, <code>scheduled_actions</code>, <code>hil_queue</code>, <code>cost_log</code>. If SQLite is deleted, it can be rebuilt from disk; the operator never loses content.
+    </p>
+
+    <div style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; margin-bottom: 0.55rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.5;">
+~/.personae/<br>
+├── avatars/maya/<br>
+│&nbsp;&nbsp;&nbsp;├── persona.md, voice.md, flux.md      <span style="color: var(--success);">SOURCE</span><br>
+│&nbsp;&nbsp;&nbsp;├── identity_map.jsonl                  <span style="color: var(--success);">SOURCE</span><br>
+│&nbsp;&nbsp;&nbsp;├── people/&lt;id&gt;/{state,chat,facts,…}   <span style="color: var(--success);">SOURCE</span><br>
+│&nbsp;&nbsp;&nbsp;└── platforms/&lt;p&gt;/&lt;h&gt;/{state,chat}     <span style="color: var(--success);">SOURCE</span><br>
+└── db.sqlite<br>
+&nbsp;&nbsp;&nbsp;&nbsp;├── fan_index           <span style="color: var(--accent);">CACHE</span> (rebuildable)<br>
+&nbsp;&nbsp;&nbsp;&nbsp;├── audit_log           <span style="color: var(--accent);">WORKFLOW</span><br>
+&nbsp;&nbsp;&nbsp;&nbsp;├── scheduled_actions   <span style="color: var(--accent);">WORKFLOW</span><br>
+&nbsp;&nbsp;&nbsp;&nbsp;├── hil_queue           <span style="color: var(--accent);">WORKFLOW</span><br>
+&nbsp;&nbsp;&nbsp;&nbsp;└── cost_log            <span style="color: var(--accent);">WORKFLOW</span>
+    </div>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Operator can <code>cat</code>, <code>grep</code>, <code>git diff</code>, edit by hand</li>
+          <li>Backup = copy the folder; restore = paste it</li>
+          <li>SQLite corruption = rebuild from disk, zero data loss</li>
+          <li>Diffable in git (<code>.md</code>/<code>.jsonl</code> are line-oriented)</li>
+          <li>Aligns with the OpenClaw-style "workspace folder" pattern operators expect</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Concurrency safety needs careful design (locks, atomic writes, advisory file locks)</li>
+          <li>Every read may touch multiple files (load context = read 6 files for one person)</li>
+          <li>Cache invalidation: when files change behind SQLite's back (operator hand-edits), index can drift — needs file-watcher or re-scan</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option B -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(B) SQLite is source of truth · files are exported snapshots</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">SAFE / OPAQUE</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      All per-person data lives in SQLite tables (people, facts, messages, identities). Files under <code>avatars/&lt;name&gt;/people/&lt;id&gt;/</code> are <em>generated snapshots</em> rendered for the operator to read — re-rendered on demand or on change. Hand-editing a file does nothing unless re-imported.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Trivial concurrency (SQLite handles it)</li>
+          <li>Trivial atomic transactions across multiple records</li>
+          <li>Fast queries by any field (just add an index)</li>
+          <li>No file-system race conditions</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li><strong>Operator can't hand-edit</strong> the markdown files — that becomes a feature loss vs (A)</li>
+          <li>Backup = sqlite dump; harder than copying a folder</li>
+          <li>Doesn't match operator's mental model from OpenClaw / file-based agents</li>
+          <li>Schema migrations on SQLite are heavier than file format evolution</li>
+          <li>Can't <code>git diff</code> a binary database</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option C -->
+  <div style="background: var(--bg-secondary); border: 2px solid var(--accent); border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: var(--accent);">(C) Hybrid per data type — markdown stays on disk, structured data in SQLite</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">PRAGMATIC</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Pick per data type. Markdown narratives (<code>facts.md</code>, <code>likes.md</code>, <code>boundaries.md</code>, <code>timeline.md</code>) stay on disk because operators read/edit them. Structured data (<code>chat.jsonl</code>, <code>state.json</code>, <code>identity_map.jsonl</code>) lives in SQLite because it's append-heavy or lookup-heavy.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Best concurrency story for hot paths (chat append, identity lookup)</li>
+          <li>Operator still inspects narrative content as files</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Two source-of-truth domains — operator must learn which lives where</li>
+          <li>Backup is now "folder + sqlite dump" — more steps</li>
+          <li>"Where does message history go?" — split between SQLite and on-demand markdown rendering. Confusing.</li>
+          <li>Most complex of the three to specify and maintain</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Why I lean (A)</h3>
+
+  <ol style="line-height: 1.7;">
+    <li>The user explicitly said earlier: "we will have a separate folder for each user where we will have everything in depth in expanded way." That's the file-source-of-truth model.</li>
+    <li>OpenClaw, the reference architecture, uses workspace-folder source-of-truth. The pattern is familiar to power-users.</li>
+    <li>SQLite as cache is rebuildable; SQLite as source-of-truth means corruption = data loss.</li>
+    <li>Hand-editable markdown is genuinely useful. Operator catches a wrong fact, opens <code>facts.md</code>, deletes the line. With (B) or (C) for that field, this becomes a UI affair.</li>
+    <li>Concurrency cost is real but bounded — single-operator tool, rare burst writes, advisory file locks + atomic-rename suffice.</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Pick one</h3>
+  <div class="options">
+    <div class="option" data-choice="a-files-source" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>Files are source of truth · SQLite is cache <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>All content on disk. SQLite holds workflow state + indices. Cache rebuildable.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="b-sqlite-source" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>SQLite is source of truth · files are snapshots</h3>
+        <p>All per-person data in tables. Files rendered for inspection. Lose hand-edit.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="c-hybrid" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>Hybrid per data type</h3>
+        <p>Markdown narratives on disk. Structured data (chat, state, identity_map) in SQLite. Most complex.</p>
+      </div>
+    </div>
+  </div>
+</div>

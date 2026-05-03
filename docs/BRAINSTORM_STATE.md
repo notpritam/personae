@@ -125,6 +125,10 @@ Visual artifacts produced during brainstorming. Each is a self-contained HTML fi
 | 009 | [playground-expanded.html](diagrams/009-playground-expanded.html) | Playground: 3 user sources × 3 platform modes | Approved |
 | 010 | [conventions-and-testing.html](diagrams/010-conventions-and-testing.html) | Dev rules · pre-commit pipeline · 5-layer testing · TDD discipline | Approved |
 | 011 | [learning-loop.html](diagrams/011-learning-loop.html) | Operator-feedback learning loop · checker · trainer · per-user `dont_do.md` · self-improvement via prompt context | Approved |
+| 012 | [memory-source-of-truth.html](diagrams/012-memory-source-of-truth.html) | Memory sub-spec D1: files canonical, SQLite cache | Approved |
+| 013 | [memory-concurrency.html](diagrams/013-memory-concurrency.html) | Memory sub-spec D2: queue + flock hybrid for write coordination | Approved |
+| 014 | [memory-identity-map.html](diagrams/014-memory-identity-map.html) | Memory sub-spec D3: identity_map jsonl on disk + SQLite cache | Approved |
+| 015 | [memory-context-bundle.html](diagrams/015-memory-context-bundle.html) | Memory sub-spec D4: fixed window + reactivation rule for Claude prompt | Approved |
 
 ---
 
