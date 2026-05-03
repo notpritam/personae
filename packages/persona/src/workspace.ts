@@ -4,10 +4,8 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const ROOT_ENV = process.env.PERSONAE_HOME;
-
 export function workspaceRoot(): string {
-  return ROOT_ENV ?? join(homedir(), ".personae");
+  return process.env.PERSONAE_HOME ?? join(homedir(), ".personae");
 }
 
 export function avatarsRoot(): string {
