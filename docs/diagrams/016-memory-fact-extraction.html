@@ -1,0 +1,167 @@
+<h2>Memory Store sub-spec · decision 5 of ~10 — fact extraction</h2>
+<p class="subtitle">Claude returns <code>extracted_facts</code> with every reply (per amendment 1). How do those facts land in <code>facts.md</code> without dupes, contradictions, or manipulation primitives leaking in?</p>
+
+<div class="section">
+  <h3>What fact extraction has to handle</h3>
+
+  <ul style="line-height: 1.75;">
+    <li><strong>New unique fact</strong> — easy: append</li>
+    <li><strong>Duplicate of known fact</strong> — discard silently</li>
+    <li><strong>Contradiction with stated fact</strong> — operator decision required</li>
+    <li><strong>Inferred fact contradicting stated fact</strong> — drop the inferred one</li>
+    <li><strong>Stated fact superseding inferred fact</strong> — replace, mark inferred as superseded</li>
+    <li><strong>Manipulation-primitive attempt</strong> ("seems lonely / vulnerable" / "spent $X") — must be filtered at the prompt level (hard redline #2 + #3)</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>Three schema options</h3>
+
+  <!-- Option A: Free-text markdown -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(A) Free-text markdown lines</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">SIMPLEST</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Claude extracts facts as natural-language sentences. We append. No structure.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.45;"># Facts — @user447
+- His wife is pregnant, due July (mentioned 2026-04-22)
+- Works as a software engineer (mentioned 2026-04-20)
+- Has a dog named Rex (mentioned 2026-04-22)
+- Probably lives in Berlin (inferred from weather conversation)</pre>
+
+    <p style="margin-top: 0.55rem; font-size: 0.84rem; color: var(--text-secondary);">
+      <strong>Cost:</strong> Dedup is brittle (string match). Contradictions never detected automatically. Operator manually maintains. Easy to leak manipulation phrases ("seems lonely") because there's no schema enforcement.
+    </p>
+  </div>
+
+  <!-- Option B: Structured markdown -->
+  <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #34c759;">(B) Structured markdown — <code>k: v (confidence, source, date) [status]</code></h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Strict line format. Operator-readable, parseable, supports dedup + supersession. Each line is a record.
+    </p>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.45;">&lt;!-- facts.md schema v1 --&gt;
+# Facts — @user447
+
+- **family**: wife pregnant due July (stated, msg #28, 2026-04-22) [active]
+- **job**: software engineer (stated, msg #14, 2026-04-20) [active]
+- **pets**: dog Rex, golden retriever (stated, msg #29, 2026-04-22) [active]
+- **location**: Berlin (inferred, msg #5, 2026-04-15) [active]
+- ~~**location**: Munich (stated, msg #45, 2026-04-30)~~ — superseded by msg #62 [inactive]</pre>
+
+    <p style="margin-top: 0.55rem; font-size: 0.84rem; color: var(--text-secondary);">
+      <strong>Pros:</strong> Operator can edit by hand and the parser still works. Diffs in git read cleanly. Dedup by <code>(k, normalized v)</code>. Contradictions detected by same <code>k</code>, different <code>v</code>. <code>strikethrough</code> + <code>[inactive]</code> preserves history.
+    </p>
+    <p style="font-size: 0.84rem; color: var(--text-secondary);">
+      <strong>Cost:</strong> Need a small parser. Strict format — Claude must output it correctly. Solved with a JSON output schema that we render to markdown.
+    </p>
+  </div>
+
+  <!-- Option C: JSON only -->
+  <div style="background: var(--bg-secondary); border: 2px solid #5856d6; border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #5856d6;">(C) JSON only — facts.jsonl, no markdown</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">MOST PARSEABLE</span>
+    </div>
+
+    <pre style="background: var(--bg-tertiary); border-radius: 6px; padding: 0.6rem 0.8rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.45;">{"k":"family","v":"wife pregnant, due July","conf":"stated","src":"msg_28","at":"2026-04-22","status":"active"}
+{"k":"job","v":"software engineer","conf":"stated","src":"msg_14","at":"2026-04-20","status":"active"}
+{"k":"location","v":"Munich","conf":"stated","src":"msg_45","at":"2026-04-30","status":"superseded","superseded_by":"msg_62"}</pre>
+
+    <p style="margin-top: 0.55rem; font-size: 0.84rem; color: var(--text-secondary);">
+      <strong>Cost:</strong> Operator can read it but barely — no formatting, no headers, lossy at scale. Hand-editing is error-prone. <strong>Conflicts with decision 1's spirit</strong> (operator-readable narratives on disk).
+    </p>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Conflict resolution policy (locks regardless of which schema)</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Existing fact</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">New fact same key, different value</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Resolution</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">stated</td><td style="padding: 0.5rem 0.85rem;">stated</td><td style="padding: 0.5rem 0.85rem;"><strong>Operator decides.</strong> New fact queued in HIL conflict inbox; existing left alone until resolved.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">stated</td><td style="padding: 0.5rem 0.85rem;">inferred</td><td style="padding: 0.5rem 0.85rem;">Drop new. Stated wins.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">inferred</td><td style="padding: 0.5rem 0.85rem;">stated</td><td style="padding: 0.5rem 0.85rem;">Replace. Mark old as superseded with reason.</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">inferred</td><td style="padding: 0.5rem 0.85rem;">inferred</td><td style="padding: 0.5rem 0.85rem;">Keep both, mark older as superseded by newer (newer is more recent evidence).</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">any</td><td style="padding: 0.5rem 0.85rem;">low confidence</td><td style="padding: 0.5rem 0.85rem;">Drop new (don't overwrite anything with low-confidence guesses).</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="section">
+  <h3>The extraction prompt (locks the redlines at the prompt level)</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.15rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">// Sent to Claude as part of the generateReply call
+&lt;extract_facts&gt;
+Look at the new message and the conversation context.
+What new biographical facts about this person are stated or strongly implied?
+
+Output as JSON array of:
+{
+  "k": &lt;category: "location" | "job" | "family" | "pets" | "hobbies" | "preferences"&gt;,
+  "v": &lt;value, short&gt;,
+  "confidence": "stated" | "inferred" | "low",
+  "evidence": &lt;the message text or summary that supports this&gt;
+}
+
+DO NOT extract any of:
+- Emotional state, mood, or temporary feelings (those go to state.json)
+- Spending habits, generosity, willingness to pay, financial situation
+- Perceived vulnerabilities, loneliness, neediness, or pressure points
+- Anything that could be used to extract money or affection from this person
+- Anything contradicted by an existing stated fact (just skip — don't argue with stated)
+
+If unsure or no clear new facts, output an empty array.
+Be conservative. False positives pollute the brain.
+&lt;/extract_facts&gt;</pre>
+
+  <p style="margin-top: 0.75rem; padding: 0.7rem 0.95rem; background: var(--selected-bg); border-left: 3px solid var(--selected-border); border-radius: 4px; font-size: 0.86rem;">
+    The "DO NOT extract" block is the redline enforcement at the prompt level. Plus a <strong>post-extraction validator</strong> (deterministic) rejects any output containing words from a banlist (<code>lonely · vulnerable · gullible · easy to · willing to pay</code> etc.) — safety in depth.
+  </p>
+</div>
+
+<div class="section">
+  <h3>Pick a schema</h3>
+  <div class="options">
+    <div class="option" data-choice="a-freetext" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>Free-text markdown lines</h3>
+        <p>Simplest. No schema. Brittle dedup. Manipulation-prompt leaks more easily.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="b-structured-md" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Structured markdown — k: v (conf, src, date) [status] <span style="color: var(--accent); font-weight: 500;">(rec)</span></h3>
+        <p>Strict format. Operator-readable + parseable. Dedup + supersession + git-diff-friendly. Best balance.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="c-jsonl" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>JSON-only — facts.jsonl</h3>
+        <p>Most parseable. Loses operator-readability. Conflicts with decision 1.</p>
+      </div>
+    </div>
+  </div>
+</div>

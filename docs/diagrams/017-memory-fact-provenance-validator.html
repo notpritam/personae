@@ -1,0 +1,213 @@
+<h2>Memory · D5 amendment — fact provenance + validator</h2>
+<p class="subtitle">Locked schema (B) gets richer per-fact metadata. New <strong>Validator</strong> subsystem runs on interval AND on every incoming message — re-confirms facts, catches contradictions, ages stale ones.</p>
+
+<div class="section">
+  <h3>Enriched fact schema (facts.md v2)</h3>
+
+  <p>Per-fact metadata expanded to capture <strong>when, why, how, and what evidence</strong>:</p>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.15rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">&lt;!-- facts.md schema v2 --&gt;
+# Facts — @user447
+
+## family
+
+- **wife pregnant, due July** [active]
+  - confidence:    stated
+  - first observed: msg #28 (2026-04-22) — *"my wife is pregnant btw, due july"*
+  - mode:          volunteered (user offered, not asked)
+  - confirmations: msg #34, #45, #50 (3x)
+  - last validated: 2026-05-02T14:00Z by hourly validator
+  - validator note: consistent with mentions of "the baby"
+
+## job
+
+- **software engineer** [active]
+  - confidence:    stated
+  - first observed: msg #14 (2026-04-20) — *"work is killing me, deadlines"* (inferred)
+  - confirmed:     msg #22 (2026-04-21) — *"yeah, frontend mostly"*
+  - mode:          inferred → confirmed
+  - confirmations: msg #22, #38 (2x)
+  - last validated: 2026-05-01T08:00Z
+
+## location
+
+- **Berlin** [active]
+  - confidence:    stated (originally inferred; promoted msg #67)
+  - first observed: msg #5 (2026-04-15) — *"the s-bahn is broken again"* (inferred)
+  - confirmed:     msg #67 (2026-05-01) — *"yeah Berlin"* (stated)
+  - mode:          inferred → confirmed
+  - last validated: 2026-05-02T14:00Z
+
+- ~~**Munich**~~ [superseded by Berlin]
+  - mode:          stated, single mention msg #45, never confirmed
+  - superseded by: msg #67 contradicted via stated "Berlin"
+</pre>
+
+  <p style="margin-top: 0.85rem; font-size: 0.86rem; color: var(--text-secondary);">
+    Each fact is one block under its category heading. Sub-bullets for metadata. <code>~~strikethrough~~</code> + <code>[superseded by ...]</code> preserves history. Operator can read the whole story of how the AI knows what it knows.
+  </p>
+</div>
+
+<div class="section">
+  <h3>The Validator — new component</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    The Validator is a maintenance loop over each user's facts. Where the <strong>Extractor</strong> adds new facts (runs on every reply generation), the <strong>Validator</strong> verifies and ages existing ones.
+  </p>
+
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem; margin-top: 0.85rem;">
+    <svg viewBox="0 0 760 380" style="width: 100%; height: auto; max-height: 380px; font-family: system-ui;">
+      <defs>
+        <marker id="V-arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+          <path d="M0,0 L9,3 L0,6" fill="#86868b" />
+        </marker>
+      </defs>
+
+      <!-- Triggers -->
+      <g>
+        <rect x="20" y="10" width="200" height="60" rx="8" fill="#5856d6" />
+        <text x="120" y="34" text-anchor="middle" fill="white" font-size="12" font-weight="700">Trigger A — interval</text>
+        <text x="120" y="52" text-anchor="middle" fill="white" font-size="10" opacity="0.9">setInterval(validate, 1h)</text>
+      </g>
+      <g>
+        <rect x="240" y="10" width="200" height="60" rx="8" fill="#E1306C" />
+        <text x="340" y="34" text-anchor="middle" fill="white" font-size="12" font-weight="700">Trigger B — on message</text>
+        <text x="340" y="52" text-anchor="middle" fill="white" font-size="10" opacity="0.9">every incoming DM/msg fires validator</text>
+      </g>
+      <g>
+        <rect x="460" y="10" width="200" height="60" rx="8" fill="var(--accent)" />
+        <text x="560" y="34" text-anchor="middle" fill="white" font-size="12" font-weight="700">Trigger C — manual</text>
+        <text x="560" y="52" text-anchor="middle" fill="white" font-size="10" opacity="0.9">operator clicks "validate now"</text>
+      </g>
+
+      <line x1="120" y1="70" x2="380" y2="105" stroke="#86868b" stroke-width="1.5" marker-end="url(#V-arr)" />
+      <line x1="340" y1="70" x2="380" y2="105" stroke="#86868b" stroke-width="1.5" marker-end="url(#V-arr)" />
+      <line x1="560" y1="70" x2="380" y2="105" stroke="#86868b" stroke-width="1.5" marker-end="url(#V-arr)" />
+
+      <!-- Validator -->
+      <g>
+        <rect x="180" y="105" width="400" height="80" rx="10" fill="#34c759" />
+        <text x="380" y="130" text-anchor="middle" fill="white" font-size="14" font-weight="700">Validator</text>
+        <text x="380" y="150" text-anchor="middle" fill="white" font-size="11" opacity="0.9">for each active fact in people/&lt;id&gt;/facts.md:</text>
+        <text x="380" y="166" text-anchor="middle" fill="white" font-size="11" opacity="0.9">  scan recent N messages for confirmation / contradiction</text>
+        <text x="380" y="180" text-anchor="middle" fill="white" font-size="11" opacity="0.9">  age fact if no mention in M days</text>
+      </g>
+
+      <line x1="380" y1="185" x2="380" y2="215" stroke="#86868b" stroke-width="2" marker-end="url(#V-arr)" />
+
+      <!-- Three outcomes -->
+      <g>
+        <rect x="40" y="220" width="200" height="60" rx="8" fill="#34c759" opacity="0.85" />
+        <text x="140" y="244" text-anchor="middle" fill="white" font-size="12" font-weight="700">Confirmation found</text>
+        <text x="140" y="262" text-anchor="middle" fill="white" font-size="10" opacity="0.9">↑ confirmation_count</text>
+      </g>
+      <g>
+        <rect x="260" y="220" width="240" height="60" rx="8" fill="#ff3b30" opacity="0.85" />
+        <text x="380" y="244" text-anchor="middle" fill="white" font-size="12" font-weight="700">Contradiction found</text>
+        <text x="380" y="262" text-anchor="middle" fill="white" font-size="10" opacity="0.9">queue conflict in HIL inbox</text>
+      </g>
+      <g>
+        <rect x="520" y="220" width="200" height="60" rx="8" fill="#ff9f0a" opacity="0.85" />
+        <text x="620" y="244" text-anchor="middle" fill="white" font-size="12" font-weight="700">No mention in 30d</text>
+        <text x="620" y="262" text-anchor="middle" fill="white" font-size="10" opacity="0.9">mark fact as "aging"</text>
+      </g>
+
+      <!-- Down to log -->
+      <line x1="380" y1="280" x2="380" y2="305" stroke="#86868b" stroke-width="2" marker-end="url(#V-arr)" />
+
+      <g>
+        <rect x="200" y="310" width="360" height="55" rx="8" fill="var(--bg-tertiary)" stroke="var(--border)" stroke-width="1" />
+        <text x="380" y="332" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">validator_log.jsonl + facts.md updates</text>
+        <text x="380" y="350" text-anchor="middle" fill="var(--text-secondary)" font-size="10">one line per run · facts get last_validated + confirmation_count bumps</text>
+      </g>
+
+    </svg>
+  </div>
+</div>
+
+<div class="section">
+  <h3>What the Validator actually does on each run</h3>
+
+  <ol style="line-height: 1.75;">
+    <li><strong>Scan recent N messages</strong> (default N=20) of <code>chat.jsonl</code> for any reference to existing facts</li>
+    <li><strong>Mark confirmations</strong> — increment <code>confirmation_count</code>, update <code>last_validated</code>, append confirming msg ID</li>
+    <li><strong>Detect contradictions</strong> — same key, different value mentioned → queue in HIL conflict inbox; do NOT auto-resolve</li>
+    <li><strong>Age stale facts</strong> — if <code>last_validated &gt; 30d</code> AND <code>confirmation_count == 0</code> since first observed → mark <code>[aging]</code> (still active, but flagged for operator review)</li>
+    <li><strong>Write validator_log.jsonl entry</strong> for the run (transparency: how often did it run, what did it check, what changed)</li>
+    <li><strong>If triggered by operator</strong> (manual): also runs an optional Claude pass — "given these facts and the last N messages, do all facts still hold?" — flags soft inconsistencies the regex pass missed</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Validator log shape</h3>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem 1rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55;">// people/&lt;id&gt;/validator_log.jsonl
+{"ts":"2026-05-02T14:00Z","trigger":"interval","facts_checked":12,"confirmations":2,"contradictions":0,"aged":1,"used_claude":false}
+{"ts":"2026-05-02T14:30Z","trigger":"on_message","facts_checked":12,"confirmations":1,"contradictions":0,"aged":0,"used_claude":false}
+{"ts":"2026-05-02T15:00Z","trigger":"manual","facts_checked":12,"confirmations":0,"contradictions":1,"aged":0,"used_claude":true}</pre>
+</div>
+
+<div class="section">
+  <h3>Trigger configuration</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Trigger</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Default</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Cost per run</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Operator-tunable?</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Interval</td><td style="padding: 0.5rem 0.85rem;">every 1 hour</td><td style="padding: 0.5rem 0.85rem;">~5–20 ms (regex scan only, no Claude call)</td><td style="padding: 0.5rem 0.85rem;">Yes — 1h / 6h / 24h presets</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">On every incoming message</td><td style="padding: 0.5rem 0.85rem;">always on</td><td style="padding: 0.5rem 0.85rem;">~5–20 ms</td><td style="padding: 0.5rem 0.85rem;">Toggleable for cost control</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Manual (operator clicks)</td><td style="padding: 0.5rem 0.85rem;">on demand</td><td style="padding: 0.5rem 0.85rem;">+ optional Claude pass (~$0.005)</td><td style="padding: 0.5rem 0.85rem;">Always available</td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top: 0.75rem; padding: 0.7rem 0.95rem; background: var(--selected-bg); border-left: 3px solid var(--selected-border); border-radius: 4px; font-size: 0.86rem;">
+    <strong>v1 default:</strong> deterministic regex-based validator (cheap, runs every 1h + on every message). Claude-augmented validation only on manual trigger. Keeps cost predictable while still catching most issues.
+  </p>
+</div>
+
+<div class="section">
+  <h3>What this adds to the parent spec</h3>
+
+  <ul style="line-height: 1.7;">
+    <li><strong>New file per user:</strong> <code>people/&lt;id&gt;/validator_log.jsonl</code></li>
+    <li><strong>New Memory interface methods:</strong> <code>validateFacts(personId, trigger): Promise&lt;ValidationResult&gt;</code></li>
+    <li><strong>facts.md schema v2</strong> with sub-bullets for confidence / first-observed / confirmations / last-validated / mode</li>
+    <li><strong>Decision #44</strong> — Validator triggers (interval 1h + on-message + manual)</li>
+    <li><strong>Decision #45</strong> — facts.md v2 schema with provenance metadata</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve enriched schema + validator design</h3>
+        <p>Lock facts.md v2 with provenance metadata. Lock Validator triggers (1h interval + on-message + manual). Move to Memory D6 (cold summarizer schedule + merge).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="more-fields" onclick="toggleSelect(this)">
+      <div class="letter">+</div>
+      <div class="content">
+        <h3>Add more fields to facts schema</h3>
+        <p>e.g., explicit "operator-edited" flag, "promoted from playground" flag, "tags" for semantic grouping. Tell me which.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust-validator" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Adjust validator behavior</h3>
+        <p>Different interval default, different aging threshold, always run Claude-augmented (more expensive), or skip on-message trigger. Tell me.</p>
+      </div>
+    </div>
+  </div>
+</div>

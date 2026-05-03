@@ -90,6 +90,25 @@ Each decision links to the discussion notes that justify it. If a decision confl
 | 42 | **Context bundle (decision 4 amendment):** add `dont_do.md` (full) + tail of `lessons.md` (last 10 entries) to the always-loaded set. ~200–500 extra tokens per reply. | Decision 4 stays fixed-window+reactivation; this is an additive amendment. |
 | 43 | **Checker step (between Generation and HIL):** deterministic — voice rules + boundaries.md + forbidden-topics + per-user `dont_do.md` regex match. No extra Claude call in v1. Failure → mark draft "needs revision" in HIL queue with reason. | Owns: Disclosure subsystem extension OR new module — to be decided in Disclosure / Orchestrator sub-spec. |
 
+### Memory Store sub-spec (decisions during brainstorm)
+
+| # | Decision | Notes |
+|---|---|---|
+| 44 | **Memory D1 — files = source of truth, SQLite = cache.** All per-person and per-platform records as `.md`/`.json`/`.jsonl` on disk. SQLite holds derived `fan_index` + workflow state (audit/scheduled/HIL/cost). Rebuildable from disk. | Diagram 012. |
+| 45 | **Memory D2 — concurrency: queue + flock hybrid.** Per-avatar in-process write queue (concurrency=1) inside backend. Plus advisory `flock` for cross-process safety (CLI commands, future workers). Atomic rename for full rewrites. | Diagram 013. |
+| 46 | **Memory D3 — identity_map = jsonl + SQLite cache.** `~/.personae/avatars/<name>/identity_map.jsonl` is canonical. SQLite `identity_index` is a derived cache rebuilt from the file on startup if drift detected. | Diagram 014. |
+| 47 | **Memory D4 — context bundle = fixed window + reactivation.** Last 10 messages + last 5 timeline entries + always-loaded summaries (persona/voice/facts/likes/dislikes/boundaries/state.json). If `last_seen > 7 days`, expand timeline tail to 15 entries. Plus `dont_do.md` + tail of `lessons.md` per amendment 1. ~2500-4500 tokens per call. | Diagram 015. |
+| 48 | **Memory D5a — fact schema = structured markdown v2.** Strict line format with sub-bullets for confidence / first-observed (with quote) / confirmations / mode / last-validated. Operator-readable + parseable + git-diff-friendly. `~~strikethrough~~ [superseded]` preserves history. | Diagrams 016, 017. |
+| 49 | **Memory D5b — extraction prompt enforces redlines.** Explicit "DO NOT extract" block in the Claude prompt: no emotional state, no spending, no perceived vulnerabilities, no pressure points. Plus a deterministic post-extraction validator with banlist (`lonely · vulnerable · gullible · willing to pay`...). Safety in depth. | Diagram 016. |
+| 50 | **Memory D5c — Validator triggers: 30min interval + on every incoming message + manual.** Deterministic regex scan over recent N=20 messages of `chat.jsonl`. Marks confirmations, queues contradictions to HIL, ages stale facts (no mention in 30d). Optional Claude pass on manual trigger. | Diagram 017. |
+| 51 | **Memory D5d — fact conflict resolution policy.** stated/stated → operator HIL; stated/inferred → drop new; inferred/stated → replace; inferred/inferred → newer supersedes; any/low → drop new. | Diagram 016. |
+| 52 | **Memory D6 — cold summarizer schedule = hybrid daily + 50-msg threshold + manual.** Per user. Two-section file format (`<!-- BEGIN AUTO -->...<!-- END AUTO -->` and `<!-- BEGIN OPERATOR -->...<!-- END OPERATOR -->`). Summarizer only rewrites AUTO block; never touches OPERATOR block. | Diagram 018. |
+| 53 | **Cadence refinement (cross-component):** Validator → 30min interval (was 1h). Trainer fallback → 30min (was hourly). Cold summarizer stays daily/50-msg (Claude call cost). Extractor stays per-msg (already responsive). | Operator request. |
+| 54 | **Memory D7 — manual merge.** 13-step algorithm: operator confirms in dashboard → queue+flock → merge facts/likes/dislikes/boundaries/dont_do/do_more/timeline/trace_log/validator_log → update identity_map (atomic rename + SQLite cache) → update identities.json → move loser to `people/_merged/<loser>_into_<survivor>_<ts>/` → log to `merges.jsonl` → release locks. 7-day undo window via the `_merged/` archive. | Diagram 019. |
+| 55 | **Memory D7 amendment — auto-resolve toggle for safe conflicts.** Three levels: Strict (never) / Default (normalization-equality + subset/superset) / Aggressive (+ abbreviations + stated-supersedes-inferred-with-same-semantic). Every auto-resolution logged to `merges.jsonl` with `auto_resolved: true` and the rule that matched. | Operator request. |
+| 56 | **Memory D8 — schema versioning.** Each file has a header (`<!-- facts.md schema v2 -->` / `// schema v1`). On load: detect mismatch → run forward-only migration → write back. Migrations at `@personae/memory/src/migrations/migrate_<from>_to_<to>.ts`. `schema_migrations` SQLite table tracks runs. | Locked inline. |
+| 57 | **Memory D9 — recovery / repair.** Startup `verifyConsistency()` checks identity_map ↔ SQLite cache drift, identity_map ↔ people folders, schema versions. Auto-fixes safe issues (rebuild cache from disk), surfaces unsafe ones (orphaned folders) to operator. Never auto-deletes. CLI `personae repair --verbose` for manual run. | Locked inline. |
+
 ---
 
 ## Open decisions / questions
@@ -129,6 +148,10 @@ Visual artifacts produced during brainstorming. Each is a self-contained HTML fi
 | 013 | [memory-concurrency.html](diagrams/013-memory-concurrency.html) | Memory sub-spec D2: queue + flock hybrid for write coordination | Approved |
 | 014 | [memory-identity-map.html](diagrams/014-memory-identity-map.html) | Memory sub-spec D3: identity_map jsonl on disk + SQLite cache | Approved |
 | 015 | [memory-context-bundle.html](diagrams/015-memory-context-bundle.html) | Memory sub-spec D4: fixed window + reactivation rule for Claude prompt | Approved |
+| 016 | [memory-fact-extraction.html](diagrams/016-memory-fact-extraction.html) | Memory sub-spec D5: structured markdown facts + redline-enforcing extraction prompt | Approved |
+| 017 | [memory-fact-provenance-validator.html](diagrams/017-memory-fact-provenance-validator.html) | Memory sub-spec D5 amendment: enriched provenance + Validator (30min interval + on-msg + manual) | Approved |
+| 018 | [memory-cold-summarizer.html](diagrams/018-memory-cold-summarizer.html) | Memory sub-spec D6: hybrid daily/50-msg schedule + two-section AUTO/OPERATOR preservation | Approved |
+| 019 | [memory-manual-merge.html](diagrams/019-memory-manual-merge.html) | Memory sub-spec D7: 13-step merge + 7-day undo + auto-resolve toggle | Approved |
 
 ---
 

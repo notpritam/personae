@@ -1,0 +1,204 @@
+<h2>Memory Store sub-spec · decision 6 of ~10 — cold summarizer</h2>
+<p class="subtitle">The summarizer turns accumulated chat history into <code>likes.md</code>, <code>dislikes.md</code>, <code>timeline.md</code>. Distinct from extractor (per-msg facts), validator (re-confirmation), and trainer (cross-user lessons).</p>
+
+<div class="section">
+  <h3>Where it fits in the four-component memory pipeline</h3>
+
+  <table style="width: 100%; border-collapse: collapse; background: var(--bg-secondary); border-radius: 8px; overflow: hidden; font-size: 0.85rem;">
+    <thead>
+      <tr style="background: var(--bg-tertiary);">
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Component</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Runs when</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Reads</th>
+        <th style="text-align: left; padding: 0.55rem 0.85rem;">Writes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Extractor</td><td style="padding: 0.5rem 0.85rem;">Every reply generation</td><td style="padding: 0.5rem 0.85rem;">incoming msg + context</td><td style="padding: 0.5rem 0.85rem;"><code>facts.md</code> (additive)</td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Validator</td><td style="padding: 0.5rem 0.85rem;">Hourly + on-message + manual</td><td style="padding: 0.5rem 0.85rem;">existing facts + recent chat</td><td style="padding: 0.5rem 0.85rem;"><code>facts.md</code> (confirmations, aging)</td></tr>
+      <tr style="border-top: 1px solid var(--border); background: var(--selected-bg);"><td style="padding: 0.5rem 0.85rem; font-weight: 700;">Cold summarizer (this)</td><td style="padding: 0.5rem 0.85rem;"><strong>Daily / threshold</strong></td><td style="padding: 0.5rem 0.85rem;">chat.jsonl + facts.md + existing summaries</td><td style="padding: 0.5rem 0.85rem;"><code>likes.md</code> · <code>dislikes.md</code> · <code>timeline.md</code></td></tr>
+      <tr style="border-top: 1px solid var(--border);"><td style="padding: 0.5rem 0.85rem;">Trainer</td><td style="padding: 0.5rem 0.85rem;">Threshold of operator actions + hourly fallback</td><td style="padding: 0.5rem 0.85rem;">approved/edits/rejects signals</td><td style="padding: 0.5rem 0.85rem;"><code>dont_do.md</code> · <code>do_more.md</code> · <code>lessons.md</code></td></tr>
+    </tbody>
+  </table>
+
+  <p style="margin-top: 0.85rem; font-size: 0.86rem; color: var(--text-secondary);">
+    The summarizer is the slowest, broadest pass. It looks at the whole relationship and asks: "what patterns emerge, what milestones happened, what tone has been working?"
+  </p>
+</div>
+
+<div class="section">
+  <h3>Three schedule options</h3>
+
+  <!-- Option A: Daily fixed -->
+  <div style="background: var(--bg-secondary); border: 2px solid #ff9f0a; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #ff9f0a;">(A) Daily fixed schedule</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">SIMPLEST</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Runs at 03:00 avatar-local-time, every day. Per user. One cron entry.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Predictable cost: 1 run/day × N users</li>
+          <li>Trivial to schedule (cron)</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Heavy chat days wait up to 24h before patterns get distilled</li>
+          <li>Quiet weeks waste compute</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option B: Threshold-based -->
+  <div style="background: var(--bg-secondary); border: 2px solid #5856d6; border-radius: 10px; padding: 1.1rem 1.3rem; margin-bottom: 1rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #5856d6;">(B) Threshold-based</h3>
+      <span style="background: var(--bg-tertiary); color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RESPONSIVE</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Runs when <code>chat.jsonl</code> has accumulated 50 new messages since last summarizer run. No fixed time. Quiet users never trigger.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Cost scales with activity</li>
+          <li>Active users get fresh summaries faster</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Quiet users never get summaries refreshed — facts age but timeline never updates</li>
+          <li>Weekly/monthly review use case missed</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Option C: Hybrid -->
+  <div style="background: var(--bg-secondary); border: 2px solid #34c759; border-radius: 10px; padding: 1.1rem 1.3rem;">
+    <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem;">
+      <h3 style="margin: 0; color: #34c759;">(C) Hybrid — daily OR 50-message threshold, whichever first</h3>
+      <span style="background: var(--accent); color: white; font-size: 0.7rem; font-weight: 700; padding: 0.2rem 0.5rem; border-radius: 4px;">RECOMMENDED</span>
+    </div>
+
+    <p style="font-size: 0.88rem; line-height: 1.6; margin: 0 0 0.6rem 0;">
+      Active users trigger on 50 messages (responsive). Quiet users still get a daily review. Manual trigger from dashboard always available. Best of both.
+    </p>
+
+    <div class="pros-cons">
+      <div class="pros">
+        <h4>Pros</h4>
+        <ul>
+          <li>Active and quiet users both stay current</li>
+          <li>Cost predictable upper bound: max(daily, 50-msg-rate)</li>
+          <li>Same trigger pattern as Trainer — consistent mental model</li>
+        </ul>
+      </div>
+      <div class="cons">
+        <h4>Cons</h4>
+        <ul>
+          <li>Two trigger conditions to maintain — small extra logic</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>How operator hand-edits are preserved</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    Each summary file uses two clearly-marked sections. The summarizer owns the top section. The operator owns the bottom. The summarizer never touches the bottom; the operator can touch either but conventionally edits below.
+  </p>
+
+  <pre style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.15rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55; overflow-x: auto;">&lt;!-- likes.md schema v1 --&gt;
+&lt;!-- last summarizer run: 2026-05-02T03:00Z --&gt;
+# Likes — @user447
+
+&lt;!-- BEGIN AUTO --&gt;
+## Auto-summarizer findings
+
+- **morning vibes / sleepy aesthetic** — replied fast 4 of 5 times
+  observed across msg #5, #18, #29, #40, #67
+- **voice notes** — engaged 3 of 3 times sent
+- **compliments about his work** — visible mood lift in msg #22, #38
+&lt;!-- END AUTO --&gt;
+
+&lt;!-- BEGIN OPERATOR --&gt;
+## Operator notes
+
+(operator hand-edits go here · summarizer never touches this block)
+- He doesn't actually like coffee references even though he replies — operator observation
+&lt;!-- END OPERATOR --&gt;</pre>
+
+  <p style="margin-top: 0.55rem; font-size: 0.85rem; color: var(--text-secondary);">
+    Detection logic: summarizer parses the file, validates the markers, only rewrites the <code>BEGIN AUTO ... END AUTO</code> block. If markers are missing or corrupted (operator removed them), summarizer falls back to "append-only" mode and surfaces a warning in the dashboard.
+  </p>
+</div>
+
+<div class="section">
+  <h3>Summarizer algorithm (concrete)</h3>
+
+  <ol style="line-height: 1.8;">
+    <li>Check trigger — daily-due OR 50-msg-threshold OR manual</li>
+    <li>Acquire queue + flock (per decision 2)</li>
+    <li>Read existing <code>likes.md</code> / <code>dislikes.md</code> / <code>timeline.md</code> — preserve operator section verbatim</li>
+    <li>Read new chat messages since <code>last_summarizer_run</code> + read full <code>facts.md</code> for context</li>
+    <li>Call Claude with structured prompt: "given these existing summaries and new conversation, suggest deltas — additions, deprecations, milestone-worthy events for timeline"</li>
+    <li>Receive delta JSON: <code>{ likes: { add, deprecate }, dislikes: { add, deprecate }, timeline: { append } }</code></li>
+    <li>Apply delta to AUTO blocks of each file (atomic rename)</li>
+    <li>Update <code>last_summarizer_run</code> timestamp</li>
+    <li>Append to <code>summarizer_log.jsonl</code> for transparency</li>
+    <li>Release queue + flock</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve hybrid schedule + two-section preservation</h3>
+        <p>Lock: daily OR 50-msg threshold OR manual · two-section (AUTO / OPERATOR) preservation · same algorithm shape as trainer. Move to D7 (manual person-merge implementation).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="daily-only" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>Daily fixed schedule only</h3>
+        <p>Pick (A) — simpler, miss responsiveness on heavy chat days.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="threshold-only" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Threshold-only</h3>
+        <p>Pick (B) — quiet users never get summary refreshes.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Adjust thresholds or preservation strategy</h3>
+        <p>Different thresholds (e.g. 100 msgs, weekly fallback), per-line markers instead of two-section, three-section split (auto / operator / shared). Tell me.</p>
+      </div>
+    </div>
+  </div>
+</div>

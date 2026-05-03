@@ -1,0 +1,164 @@
+<h2>Memory Store sub-spec · decision 7 of ~10 — manual person-merge</h2>
+<p class="subtitle">Operator clicks "this is the same person" in the dashboard. What exactly happens to <code>identity_map.jsonl</code>, the <code>people/&lt;a&gt;/</code> + <code>people/&lt;b&gt;/</code> folders, and all the <code>platforms/&lt;p&gt;/&lt;handle&gt;/</code> records that pointed to the old IDs?</p>
+
+<div class="section">
+  <h3>The problem — a worked example</h3>
+
+  <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.15rem; font-family: 'SF Mono', Menlo, monospace; font-size: 0.74rem; line-height: 1.55;">
+Before merge:
+
+people/prs_aaa/      ← @user447 on Instagram
+  facts.md           — software engineer, has dog Rex
+  likes.md           — morning vibes
+  timeline.md        — first contact 2026-04-12
+
+people/prs_bbb/      ← @john_doe on Telegram
+  facts.md           — software engineer, lives in Berlin
+  likes.md           — voice notes
+  timeline.md        — first contact 2026-04-22
+
+identity_map.jsonl:
+  {platform:"instagram", handle:"@user447", person_id:"prs_aaa"}
+  {platform:"telegram",  handle:"@john_doe", person_id:"prs_bbb"}
+
+Operator clicks: "merge prs_bbb into prs_aaa"
+                 (these are the same human across two platforms)
+</div>
+
+  <p style="margin-top: 0.85rem; font-size: 0.86rem; color: var(--text-secondary);">
+    The merge has to: pick a survivor ID, combine facts/likes/timeline non-destructively, redirect identity_map entries, preserve both chat histories under the survivor, leave a paper trail for undo, and surface conflicts (e.g. timeline.md says "first contact 2026-04-12" — when did the relationship really start?).
+  </p>
+</div>
+
+<div class="section">
+  <h3>The merge algorithm</h3>
+
+  <ol style="line-height: 1.8;">
+    <li><strong>Operator confirms in dashboard</strong> — modal shows side-by-side facts/likes/timeline diff. Operator picks survivor (default = older record), confirms.</li>
+    <li><strong>Acquire queue + flock</strong> on identity_map + both <code>people/</code> folders (per decision 2)</li>
+    <li><strong>Concatenate platform records</strong> — <code>platforms/instagram/user447/</code> stays, <code>platforms/telegram/john_doe/</code> stays. Both already point via identity_map; we don't move them. They keep their own chat.jsonl / state.json.</li>
+    <li><strong>Merge facts.md non-destructively</strong> — combine both sets of facts. Resolution: same key + same value = dedupe; same key + different value = surface as conflict in HIL inbox; otherwise both kept.</li>
+    <li><strong>Merge likes.md / dislikes.md / boundaries.md / dont_do.md / do_more.md</strong> — append both AUTO sections (deduped); preserve both OPERATOR sections concatenated.</li>
+    <li><strong>Merge timeline.md</strong> — interleave both timelines chronologically. Keep "first contact" as the earliest of the two.</li>
+    <li><strong>Merge trace_log.jsonl</strong> — concatenate, sort by timestamp.</li>
+    <li><strong>Merge validator_log.jsonl</strong> — concatenate, sort by timestamp.</li>
+    <li><strong>Update identity_map.jsonl</strong> — rewrite all <code>prs_bbb</code> → <code>prs_aaa</code>. Atomic rename. Update SQLite cache in same queued task.</li>
+    <li><strong>Update <code>people/&lt;survivor&gt;/identities.json</code></strong> — list now includes both Instagram + Telegram handles.</li>
+    <li><strong>Move <code>people/&lt;loser&gt;/</code> → <code>people/_merged/&lt;loser&gt;_into_&lt;survivor&gt;_&lt;timestamp&gt;/</code></strong> — preserved for undo, hidden from normal queries.</li>
+    <li><strong>Write <code>merges.jsonl</code> log entry</strong> — full audit trail (who merged what, when, conflicts surfaced).</li>
+    <li><strong>Release locks. Surface any conflicts</strong> in the HIL conflict inbox for operator follow-up.</li>
+  </ol>
+</div>
+
+<div class="section">
+  <h3>The merge confirmation UI (dashboard)</h3>
+
+  <div class="mockup">
+    <div class="mockup-header">Merge two persons — review before confirming</div>
+    <div class="mockup-body" style="padding: 0.9rem; font-size: 0.85rem;">
+      <div class="split">
+        <div class="mockup">
+          <div class="mockup-header">prs_aaa — @user447 (Instagram)</div>
+          <div class="mockup-body" style="padding: 0.75rem; font-size: 0.78rem; line-height: 1.55;">
+            <strong>Facts</strong><br>
+            • software engineer<br>
+            • has dog Rex<br><br>
+            <strong>Likes</strong><br>
+            • morning vibes<br><br>
+            <strong>Timeline</strong><br>
+            • first contact 2026-04-12<br>
+            • voice note positive 2026-04-15
+          </div>
+        </div>
+        <div class="mockup">
+          <div class="mockup-header">prs_bbb — @john_doe (Telegram)</div>
+          <div class="mockup-body" style="padding: 0.75rem; font-size: 0.78rem; line-height: 1.55;">
+            <strong>Facts</strong><br>
+            • software engineer ✓ (matches)<br>
+            • lives in Berlin<br><br>
+            <strong>Likes</strong><br>
+            • voice notes<br><br>
+            <strong>Timeline</strong><br>
+            • first contact 2026-04-22<br>
+            • shared he's expecting 2026-04-22
+          </div>
+        </div>
+      </div>
+
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 6px; padding: 0.7rem 0.9rem; margin-top: 0.85rem;">
+        <strong>Conflicts to resolve:</strong> none — facts complement each other. Operator can edit before confirming.
+      </div>
+
+      <div style="display: flex; gap: 0.5rem; margin-top: 0.85rem;">
+        <select class="mock-input">
+          <option>Survivor: prs_aaa (older — first contact 2026-04-12)</option>
+          <option>Survivor: prs_bbb</option>
+        </select>
+        <button class="mock-button" style="background: var(--accent); color: white;">confirm merge</button>
+        <button class="mock-button">cancel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <h3>Undo</h3>
+
+  <p style="font-size: 0.88rem; line-height: 1.6;">
+    Step 11 ("move loser folder to <code>people/_merged/...</code>") is the undo trick. Loser is preserved verbatim. <code>merges.jsonl</code> records the operation. Operator clicks "undo merge" within 7 days → restore the loser folder, revert identity_map, log undo to merges.jsonl. After 7 days, auto-cleanup removes <code>_merged/</code> folders.
+  </p>
+
+  <p style="margin-top: 0.55rem; font-size: 0.85rem; color: var(--text-secondary);">
+    7 days is the proposed default; operator-tunable in config (or never-cleanup).
+  </p>
+</div>
+
+<div class="section">
+  <h3>Edge cases handled in spec</h3>
+
+  <ul style="line-height: 1.7;">
+    <li><strong>Conflict in stated facts</strong> — same key, different stated values → surface in HIL conflict inbox; survivor's fact is kept until operator decides</li>
+    <li><strong>Operator merges, then discovers it was wrong</strong> — undo within 7 days, full restore</li>
+    <li><strong>Cycle: merge A→B, then later B was actually a different person</strong> — operator can split, but split is a v2 feature</li>
+    <li><strong>Merge during active conversation</strong> — wait for in-flight messages to drain via queue (decision 2)</li>
+    <li><strong>Both have the same identity_map entry</strong> — should never happen; if it does, log error and abort</li>
+    <li><strong>Survivor has 0 messages, loser has 100</strong> — fine; still merge; "first contact" comes from loser</li>
+  </ul>
+</div>
+
+<div class="section">
+  <h3>Approve, or change?</h3>
+  <div class="options">
+    <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+      <div class="letter">✓</div>
+      <div class="content">
+        <h3>Approve merge algorithm + 7-day undo + conflict-to-HIL</h3>
+        <p>Lock the 13-step merge. <code>_merged/</code> archive folder for undo. Conflicts surfaced in HIL, never auto-resolved. Move to D8 (schema versioning).</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="auto-resolve" onclick="toggleSelect(this)">
+      <div class="letter">⊕</div>
+      <div class="content">
+        <h3>Auto-resolve simple conflicts (don't surface)</h3>
+        <p>e.g. same key, complementary values (one says "Berlin", other says "Berlin, Germany") — auto-merge. Only surface real disagreements. Smaller HIL load.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="no-undo" onclick="toggleSelect(this)">
+      <div class="letter">⊟</div>
+      <div class="content">
+        <h3>No undo, no <code>_merged/</code> archive</h3>
+        <p>Merge is permanent. Forces operator to be careful. Saves disk + complexity.</p>
+      </div>
+    </div>
+
+    <div class="option" data-choice="adjust" onclick="toggleSelect(this)">
+      <div class="letter">⇄</div>
+      <div class="content">
+        <h3>Adjust algorithm</h3>
+        <p>Different survivor-pick default, different conflict resolution policy, longer/shorter undo window. Tell me.</p>
+      </div>
+    </div>
+  </div>
+</div>
