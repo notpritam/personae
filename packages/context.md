@@ -8,3 +8,4 @@ Workspace TypeScript packages. Each is a `@personae/<name>` library with focused
 ## Contents
 
 - `types/` — shared cross-subsystem types
+- `persona/` — Persona Studio: CRUD on persona/voice/flux/identity files

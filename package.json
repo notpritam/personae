@@ -12,7 +12,7 @@
     "build": "pnpm -r build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -b --noEmit",
+    "typecheck": "tsc -b",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "lint:headers": "tsx scripts/lint-file-headers.ts",
