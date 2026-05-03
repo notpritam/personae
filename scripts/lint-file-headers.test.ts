@@ -25,6 +25,18 @@ describe("checkFileHeader", () => {
     expect(checkFileHeader("path/to/styles.css", content)).toEqual({ ok: true });
   });
 
+  it("passes when shell script starts with shebang then # comment header", () => {
+    const content = `#!/usr/bin/env bash\n# path/to/script.sh\n# Does the thing.\n\nset -e\n`;
+    expect(checkFileHeader("path/to/script.sh", content)).toEqual({ ok: true });
+  });
+
+  it("fails when shell script second line is not a # comment", () => {
+    const content = `#!/usr/bin/env bash\n\nset -e\n`;
+    const result = checkFileHeader("path/to/script.sh", content);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("Second line must be a comment");
+  });
+
   it("fails when first line is not a header comment", () => {
     const content = `export const x = 1;\n`;
     const result = checkFileHeader("path/to/file.ts", content);

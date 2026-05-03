@@ -42,6 +42,7 @@ export function checkFileHeader(path: string, content: string): CheckResult {
 function pickCommentRe(path: string): RegExp {
   if (path.endsWith(".md") || path.endsWith(".html")) return /^<!--.*-->$/;
   if (path.endsWith(".css")) return /^\/\*.*\*\/$/;
+  if (path.endsWith(".sh")) return /^#.+/;
   return /^\/\/.+/;
 }
 
