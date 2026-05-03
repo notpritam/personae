@@ -79,6 +79,17 @@ Each decision links to the discussion notes that justify it. If a decision confl
 | 36 | **Five-layer testing strategy:** unit + integration + end-to-end + golden + cost-replay. Coverage target: 90% lines / 85% branches on domain packages. | Full strategy in `docs/TESTING.md`. Recording adapter pattern wraps Anthropic/EL/Replicate so CI runs offline against fixtures. |
 | 37 | **Tooling:** vitest (tests) · oxlint (lint) · prettier (format) · husky + lint-staged (hooks) · tsc (typecheck) · custom scripts for rule 1+2+3. | All Node-ecosystem, no extra runtimes. |
 
+### Operator-feedback learning loop (cross-cutting, added during Memory sub-spec brainstorm)
+
+| # | Decision | Notes |
+|---|---|---|
+| 38 | **Add operator-feedback learning loop** as a v1 cross-cutting feature. Generate → Checker → HIL → Operator (Approve / Edit / Reject + reason) → Trainer → updates per-user `dont_do.md` + `do_more.md` + cross-user `lessons.md`. Self-improvement via accumulated prompt context, not model fine-tuning. | Diagram: `docs/diagrams/011-learning-loop.html`. Scope = option B (full per-user feedback loop with reasoning traces). |
+| 39 | **Generate-call shape changes:** Claude returns `{reasoning, reply, extracted_facts}` in a single structured-output call. Reasoning is shown to the operator in the HIL queue and stored in per-user `trace_log.jsonl` for later review. ~10% extra tokens per generation. | Affects Generation sub-spec interface. |
+| 40 | **Trainer triggers (any of):** N=20 approved replies · M=5 rejections (lower threshold — rejections matter more) · K=10 edits · hourly fallback if any pending signals · operator on-demand from dashboard. Per-avatar trainer run consumes signals and uses Claude to distill lessons; outputs go to per-user + cross-user memory files. | Lives in Orchestrator subsystem; reads/writes Memory subsystem files. |
+| 41 | **New per-user files** (Memory subsystem): `dont_do.md`, `do_more.md`, `trace_log.jsonl`. **New per-avatar files:** `lessons.md`. **New signal logs:** `approved.jsonl`, `edits.jsonl`, `rejects.jsonl` (under `avatars/<name>/signals/`). | Updates parent spec §7 filesystem layout. |
+| 42 | **Context bundle (decision 4 amendment):** add `dont_do.md` (full) + tail of `lessons.md` (last 10 entries) to the always-loaded set. ~200–500 extra tokens per reply. | Decision 4 stays fixed-window+reactivation; this is an additive amendment. |
+| 43 | **Checker step (between Generation and HIL):** deterministic — voice rules + boundaries.md + forbidden-topics + per-user `dont_do.md` regex match. No extra Claude call in v1. Failure → mark draft "needs revision" in HIL queue with reason. | Owns: Disclosure subsystem extension OR new module — to be decided in Disclosure / Orchestrator sub-spec. |
+
 ---
 
 ## Open decisions / questions
@@ -113,6 +124,7 @@ Visual artifacts produced during brainstorming. Each is a self-contained HTML fi
 | 008 | [playground-pivot.html](diagrams/008-playground-pivot.html) | v1 scope pivot: drop Playwright IG, add Playground | Approved |
 | 009 | [playground-expanded.html](diagrams/009-playground-expanded.html) | Playground: 3 user sources × 3 platform modes | Approved |
 | 010 | [conventions-and-testing.html](diagrams/010-conventions-and-testing.html) | Dev rules · pre-commit pipeline · 5-layer testing · TDD discipline | Approved |
+| 011 | [learning-loop.html](diagrams/011-learning-loop.html) | Operator-feedback learning loop · checker · trainer · per-user `dont_do.md` · self-improvement via prompt context | Approved |
 
 ---
 

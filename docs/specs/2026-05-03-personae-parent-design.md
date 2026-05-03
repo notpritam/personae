@@ -1,8 +1,10 @@
 ---
 title: Personae — Parent Design
 date: 2026-05-03
-status: Draft (awaiting user review)
+status: Signed off · Amendment 1 (operator-feedback learning loop added during Memory sub-spec brainstorm)
 scope: Parent spec covering architecture, interfaces, and v1 scope. Sub-specs per subsystem to follow.
+amendments:
+  - "2026-05-03 amendment 1 — Add operator-feedback learning loop (Generate → Checker → HIL → Trainer). New per-user files (dont_do.md, do_more.md, trace_log.jsonl), new per-avatar file (lessons.md), new signal logs. Generation interface returns {reasoning, reply, extracted_facts}. See docs/diagrams/011-learning-loop.html."
 ---
 
 # Personae — Parent Design
@@ -164,11 +166,15 @@ export interface MemoryStore {
 
 // @personae/generation
 export interface Generator {
-  generateReply(input: ReplyInput): Promise<{ text: string; extractedFacts: FactDelta }>;
-  generateCaption(input: CaptionInput): Promise<{ text: string }>;
+  // Amendment 1: returns reasoning + reply + extractedFacts in one structured-output call.
+  // The reasoning trace is stored to per-user trace_log.jsonl and shown to the operator in HIL.
+  generateReply(input: ReplyInput): Promise<{ reasoning: string; text: string; extractedFacts: FactDelta }>;
+  generateCaption(input: CaptionInput): Promise<{ reasoning: string; text: string }>;
   generateImage(input: ImageInput): Promise<{ path: string }>;
   generateVoiceNote(input: VoiceInput): Promise<{ path: string }>;
   enforceVoiceRules(text: string, rules: VoiceRules): VoiceRulesResult;
+  // Amendment 1: trainer uses Claude to distill operator-feedback signals into lessons.
+  distillLessons(input: TrainerInput): Promise<{ perUser: Map<PersonId, LessonDelta>; perAvatar: LessonDelta }>;
 }
 
 // @personae/disclosure
@@ -186,9 +192,13 @@ export interface Orchestrator {
   hilApprove(itemId: HilQueueId): Promise<void>;
   hilEdit(itemId: HilQueueId, replacement: string): Promise<void>;
   hilSkip(itemId: HilQueueId): Promise<void>;
+  // Amendment 1: reject-with-reason captured for trainer.
+  hilReject(itemId: HilQueueId, reason: string): Promise<void>;
   pauseAvatar(avatarId: AvatarId): Promise<void>;
   pauseAll(): Promise<void>;
   recoverOnStartup(): Promise<void>;                        // re-pending orphaned claims
+  // Amendment 1: trainer fires on N=20 approved | M=5 rejected | K=10 edited | hourly | on-demand.
+  runTrainer(avatarId: AvatarId, trigger: "thresholds" | "hourly" | "manual"): Promise<TrainerRunResult>;
 }
 
 // @personae/playground
@@ -257,6 +267,15 @@ The "build roadmap" diagram (006) is **superseded** by 007 — the unit of work 
         │           ├── chat.jsonl
         │           └── state.json
         │
+        ├── lessons.md                       # AMENDMENT 1: cross-user lessons
+        │                                     # learned (avatar-wide patterns to
+        │                                     # avoid/repeat — distilled by trainer)
+        │
+        ├── signals/                          # AMENDMENT 1: operator-feedback signals
+        │   ├── approved.jsonl                # one line per approved reply
+        │   ├── edits.jsonl                   # one line per edit (draft → final diff)
+        │   └── rejects.jsonl                 # one line per rejection (with reason)
+        │
         └── people/
             └── <person_id>/
                 ├── identities.json              # all platforms+handles for this person
@@ -264,7 +283,11 @@ The "build roadmap" diagram (006) is **superseded** by 007 — the unit of work 
                 ├── likes.md                     # what gets positive engagement
                 ├── dislikes.md                  # what shuts them down
                 ├── boundaries.md                # explicit "don't touch" topics
-                └── timeline.md                  # relationship arc, milestones
+                ├── timeline.md                  # relationship arc, milestones
+                ├── dont_do.md                   # AMENDMENT 1: per-user negative memory
+                ├── do_more.md                   # AMENDMENT 1: per-user positive patterns
+                └── trace_log.jsonl              # AMENDMENT 1: reasoning traces — what AI
+                                                 # thought + outcome (approved/edited/rejected)
 ```
 
 `fan_index` table in SQLite caches the index for fast dashboard queries. Source of truth is always the per-person folder.
