@@ -15,6 +15,16 @@ describe("checkFileHeader", () => {
     expect(checkFileHeader("path/to/doc.md", content)).toEqual({ ok: true });
   });
 
+  it("passes when html file starts with 2-line <!-- --> header", () => {
+    const content = `<!-- path/to/page.html -->\n<!-- Renders the thing. -->\n\n<!doctype html>\n`;
+    expect(checkFileHeader("path/to/page.html", content)).toEqual({ ok: true });
+  });
+
+  it("passes when css file starts with 2-line /* */ header", () => {
+    const content = `/* path/to/styles.css */\n/* Styles the thing. */\n\nbody { margin: 0; }\n`;
+    expect(checkFileHeader("path/to/styles.css", content)).toEqual({ ok: true });
+  });
+
   it("fails when first line is not a header comment", () => {
     const content = `export const x = 1;\n`;
     const result = checkFileHeader("path/to/file.ts", content);

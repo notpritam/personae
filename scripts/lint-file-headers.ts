@@ -28,16 +28,21 @@ export function checkFileHeader(path: string, content: string): CheckResult {
   if (ALLOWLIST_PATTERNS.some((re) => re.test(path))) return { ok: true, skipped: "test-file" };
 
   const lines = content.split("\n");
-  const isMd = path.endsWith(".md");
-  const commentRe = isMd ? /^<!--.*-->$/ : /^\/\/.+/;
+  const commentRe = pickCommentRe(path);
 
   if (!lines[0] || !commentRe.test(lines[0])) {
-    return { ok: false, reason: "First line must be a comment header (// or <!-- -->)" };
+    return { ok: false, reason: "First line must be a comment header (// or <!-- --> or /* */)" };
   }
   if (!lines[1] || !commentRe.test(lines[1])) {
     return { ok: false, reason: "Second line must be a comment describing what the file does" };
   }
   return { ok: true };
+}
+
+function pickCommentRe(path: string): RegExp {
+  if (path.endsWith(".md") || path.endsWith(".html")) return /^<!--.*-->$/;
+  if (path.endsWith(".css")) return /^\/\*.*\*\/$/;
+  return /^\/\/.+/;
 }
 
 async function main(): Promise<void> {

@@ -4,6 +4,7 @@
   "references": [
     { "path": "./packages/types" },
     { "path": "./packages/persona" },
-    { "path": "./apps/server" }
+    { "path": "./apps/server" },
+    { "path": "./apps/web" }
   ]
 }
