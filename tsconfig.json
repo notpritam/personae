@@ -1,5 +1,9 @@
 {
   "extends": "./tsconfig.base.json",
   "files": [],
-  "references": [{ "path": "./packages/types" }, { "path": "./packages/persona" }]
+  "references": [
+    { "path": "./packages/types" },
+    { "path": "./packages/persona" },
+    { "path": "./apps/server" }
+  ]
 }
