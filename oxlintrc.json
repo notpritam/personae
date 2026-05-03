@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "rules": {
+    "no-explicit-any": "error",
+    "explicit-function-return-type": ["error", { "allowExpressions": true }],
+    "no-floating-promises": "error",
+    "no-cycle": "error",
+    "no-unused-vars": "error",
+    "no-console": ["warn", { "allow": ["warn", "error"] }]
+  },
+  "ignorePatterns": ["node_modules", "dist", "build", ".vite", "coverage"]
+}
