@@ -1,15 +1,30 @@
 // apps/web/src/App.tsx
-// Top-level routes. Placeholder; Tasks 17-20 implement the actual screens.
+// Top-level routes. Reads config to decide whether to redirect to onboarding.
 
-import { type ReactElement } from "react";
-import { Route, Routes } from "react-router-dom";
+import { useEffect, useState, type ReactElement } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { api, type PersonaeConfig } from "./lib/api.js";
+import { Onboarding } from "./routes/onboarding.js";
 
 export function App(): ReactElement {
+  const [onboarded, setOnboarded] = useState<boolean | null>(null);
+  const location = useLocation();
+
+  useEffect(() => {
+    api.getConfig().then((cfg: PersonaeConfig) => {
+      setOnboarded(cfg.api_keys.elevenlabs != null && cfg.api_keys.replicate != null);
+    });
+  }, []);
+
+  if (onboarded === null) return <div className="p-8">loading…</div>;
+  if (!onboarded && location.pathname !== "/onboarding") return <Navigate to="/onboarding" replace />;
+
   return (
     <Routes>
+      <Route path="/onboarding" element={<Onboarding onDone={() => setOnboarded(true)} />} />
       <Route
         path="/"
-        element={<div className="p-8">Personae — frontend skeleton. Routes wired in Tasks 17-20.</div>}
+        element={<div className="p-8">Personae — dashboard placeholder (Task 18 fills this in)</div>}
       />
     </Routes>
   );
