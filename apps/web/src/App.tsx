@@ -7,6 +7,7 @@ import { api, type PersonaeConfig } from "./lib/api.js";
 import { Onboarding } from "./routes/onboarding.js";
 import { Dashboard } from "./routes/dashboard.js";
 import { AvatarWizard } from "./routes/avatar-wizard.js";
+import { AvatarDetail } from "./routes/avatar-detail.js";
 
 export function App(): ReactElement {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
@@ -26,6 +27,7 @@ export function App(): ReactElement {
       <Route path="/onboarding" element={<Onboarding onDone={() => setOnboarded(true)} />} />
       <Route path="/" element={<Dashboard />} />
       <Route path="/avatars/new" element={<AvatarWizard />} />
+      <Route path="/avatars/:name" element={<AvatarDetail />} />
     </Routes>
   );
 }
