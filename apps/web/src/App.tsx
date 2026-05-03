@@ -6,6 +6,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, type PersonaeConfig } from "./lib/api.js";
 import { Onboarding } from "./routes/onboarding.js";
 import { Dashboard } from "./routes/dashboard.js";
+import { AvatarWizard } from "./routes/avatar-wizard.js";
 
 export function App(): ReactElement {
   const [onboarded, setOnboarded] = useState<boolean | null>(null);
@@ -24,6 +25,7 @@ export function App(): ReactElement {
     <Routes>
       <Route path="/onboarding" element={<Onboarding onDone={() => setOnboarded(true)} />} />
       <Route path="/" element={<Dashboard />} />
+      <Route path="/avatars/new" element={<AvatarWizard />} />
     </Routes>
   );
 }

@@ -9,5 +9,5 @@ Each file is a top-level page rendered by the router in `App.tsx`.
 
 - `onboarding.tsx` — welcome / API keys / preferences (3-screen wizard)
 - `dashboard.tsx` — empty state + avatar list (added in Task 18)
-- `avatar-wizard.tsx` — 5-step avatar creation (added in Task 19)
+- `avatar-wizard.tsx` — 5-step avatar creation wizard (identity → backstory → voice → face → schedule → review). Phase 1 only persists identity + backstory; voice/face/schedule are placeholder steps.
 - `avatar-detail.tsx` — read/edit one avatar (added in Task 20)
