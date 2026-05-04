@@ -12,3 +12,8 @@ The package's TypeScript source. Each file owns one concept group.
 - `persona.ts` — Persona / Backstory / ForbiddenTopics types
 - `voice.ts` — VoiceRules + VoiceRulesViolation types
 - `flux.ts` — FluxConfig + FluxSetting types
+- `events.ts` — Event (life-event timeline records)
+- `memory.ts` — MemoryEntry + MemoryCategory (character self-knowledge)
+- `assets.ts` — AssetMeta + AssetCategory (image library metadata)
+- `state.ts` — AvatarState (daily mood/activity/location snapshot)
+- `posts.ts` — PostDraft + PostStatus (post draft records)
