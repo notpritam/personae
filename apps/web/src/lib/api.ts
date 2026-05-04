@@ -51,4 +51,10 @@ export const api = {
   getAvatar: (name: string): Promise<AvatarBundle> => req(`/avatars/${encodeURIComponent(name)}`),
   patchAvatar: (name: string, patch: unknown): Promise<AvatarBundle> =>
     req(`/avatars/${encodeURIComponent(name)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  generateBackstory: (input: {
+    name: string;
+    tagline: string;
+    hint?: string;
+  }): Promise<{ backstory: string; family: string; what_they_do_online: string }> =>
+    req("/generate/backstory", { method: "POST", body: JSON.stringify(input) }),
 };
