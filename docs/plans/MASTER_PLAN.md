@@ -23,14 +23,17 @@ Personae is a free, open-source, locally-installable tool that lets one operator
 The build is sequenced by user-visible value. Each phase ends with a runnable, demonstrable artifact. Within a phase, work is parallelizable across subagents. Cross-phase, work is sequential because each phase depends on the previous.
 
 ```
-Phase 1  Avatar Creation                 ← starting here, immediately
-Phase 2  Generation Layer + CLI Test Runner
-Phase 3  Memory & Identity
-Phase 4  Orchestrator + HIL + Trainer
-Phase 5  Playground (test harness UI)
-Phase 6  Real-Platform Connectors        ← was originally "v2"
-Phase 7  Polish + Distribution
+Phase 1    Avatar Creation                       ✅ done, merged 2026-05-04
+Phase 2    Character Life Management             ← next
+Phase 3    Memory & Identity (per-user)
+Phase 4    Orchestrator + HIL + Trainer
+Phase 5    Playground (test harness UI)
+Phase 5.5  Generation Engine                     ← was old Phase 2, moved later
+Phase 6    Real-Platform Connectors              ← was originally "v2"
+Phase 7    Polish + Distribution
 ```
+
+**Architectural principle (added 2026-05-04):** **Posting is decoupled from generation.** When the orchestrator (Phase 4) eventually posts content, it doesn't care where the content came from — manual upload + manual caption, AI-generated, or hybrid. Generation is one source; manual is another, equally valid. This is why Phase 2 (manual character authoring/management) ships before Phase 5.5 (the generation engine) — operators can run avatars manually as soon as Phase 6 ships, without depending on generation being ready.
 
 ---
 
@@ -92,9 +95,70 @@ Phase 7  Polish + Distribution
 
 ---
 
-## Phase 2 — Generation Layer + CLI Test Runner
+## Phase 2 — Character Life Management _(revised 2026-05-04)_
 
-**Goal:** Operator can chat with their authored avatar via a CLI REPL. Avatar replies in-character. Voice rules enforced. Cost tracked. Operator can also generate test images and voice notes manually. No memory of users, no scheduling — just stateless generation given the avatar's config.
+**Goal:** The avatar detail page becomes a rich character workspace, not a 3-tab markdown editor. Operator manages the avatar's life — events, authored memory, image library, daily state, and draft posts — through a tabbed UI. No generation engine in this phase; the orchestrator (Phase 4) will post whatever the operator queues, regardless of whether the content was uploaded or generated.
+
+**End-of-phase demo:**
+
+1. Operator opens an avatar's detail page. Tabbed interface:
+   - **Overview** — name, tagline, current mood + activity + location with "last updated" timestamp
+   - **Timeline** — chronological list of life events. Add ("Maya moved to Berlin, March 2024"), edit, delete. Each event has a date, title, description, optional location, optional image, optional mood-at-time. "Include in persona.md" toggle per event.
+   - **Memory** — operator-authored character self-knowledge. Categorized entries (Personality, Preferences, Relationships, Backstory beats). Each entry: key + value + optional context. "Include in persona.md" toggle per entry.
+   - **Images** — upload reference photos (drag-drop, multipart). Tag by category (face, full body, location, activity). Stored under `~/.personae/avatars/<name>/assets/` with `assets/index.jsonl` metadata. Delete from library.
+   - **Posts** — manual draft queue. Pick image + write caption + save. No actual posting yet (Phase 6); drafts queue and persist.
+   - **Files** — original 3-tab persona/voice/flux raw editor, kept for advanced use.
+2. Toggling "include in persona.md" on any event/memory entry → `persona.md` re-renders with a `<!-- BEGIN AUTO -->...<!-- END AUTO -->` block containing flagged items. The `<!-- BEGIN OPERATOR -->` block stays untouched (same two-section pattern Memory subsystem uses).
+3. State updates: operator changes "Maya's mood: anxious." `state.json` updates, last_updated bumps, optionally appends an event row ("State change: anxious") to the timeline.
+
+**What ships:**
+
+- Schema additions to `@personae/types`: `Event`, `MemoryEntry`, `AssetMeta`, `AvatarState`, `PostDraft`
+- `@personae/persona` new modules (each with TDD):
+  - `events.ts` — `events.jsonl` CRUD with atomic append via the existing queue
+  - `character-memory.ts` — structured `memory.md` CRUD (named to disambiguate from Phase 3's per-user memory subsystem)
+  - `assets.ts` — image library CRUD; multipart-uploaded files land under `assets/<id>.<ext>`; metadata in `assets/index.jsonl`
+  - `state.ts` — `state.json` daily state CRUD
+  - `render-persona.ts` — re-renders `persona.md`'s AUTO block from flagged events + memory entries
+- New backend routes:
+  - `GET/POST/PATCH/DELETE /avatars/:name/events`
+  - `GET/POST/PATCH/DELETE /avatars/:name/memory`
+  - `GET /avatars/:name/assets` · `POST /avatars/:name/assets` (multipart) · `DELETE /avatars/:name/assets/:assetId`
+  - `GET/PUT /avatars/:name/state`
+  - `GET/POST/PATCH/DELETE /avatars/:name/posts` · `GET /posts` (cross-avatar drafts list)
+- New SQLite table `posts` (id, avatar_id, image_id, caption, status `draft|queued|posted|discarded`, created_at, scheduled_at?, posted_at?)
+- Frontend: avatar detail page reworked with tab navigation; new components `TimelineSection`, `MemorySection`, `ImageLibrary`, `StatePanel`, `PostComposer`
+- Schema migration for existing Phase-1 avatars: no events/memory/assets/state on disk yet → empty defaults on first read; no destructive changes
+- All existing AI features from Phase 1 (chat panel, "Send notes" button, AI backstory generation) continue to work — no removals
+
+**What does NOT ship in Phase 2:**
+
+- Generation Layer (Claude/EL/Replicate at scale) — moved to Phase 5.5; Phase 1's AI backstory endpoint is the only Claude integration that exists
+- CLI test runner (`personae chat`, `preview-post`, etc.) — moved to Phase 5.5
+- Per-user memory / chat history / facts.md / identity_map — Phase 3 (this phase's "memory" is _authored character self-knowledge_, distinct concept)
+- Scheduled actions / orchestrator / HIL queue — Phase 4
+- Real-platform posting — Phase 6 (drafts queue only; nothing leaves the operator's machine)
+
+**Subsystems involved:**
+
+- Persona Studio (`@personae/persona`) — significantly extended; new modules listed above
+- Foundation — frontend rework only, no backend infra changes beyond new routes
+
+**Specs governing Phase 2:**
+
+- This Master Plan section (canonical)
+- Phase 2 implementation plan: `docs/plans/2026-05-04-phase-2-character-life-management.md`
+- No separate sub-spec — scope is contained enough to plan inline
+
+**Estimated build:** 2 weeks single-dev, ~1 week with 3 subagents in parallel (backend modules / frontend components / persona-md re-render).
+
+---
+
+## Phase 2.alt — Generation Engine _(was old Phase 2, see Phase 5.5)_
+
+The original Phase 2 — full Generation Layer + CLI test runner — was moved to **Phase 5.5** during the 2026-05-04 plan revision. The architectural principle "posting is decoupled from generation" is what made the move possible: operators can author and run avatars manually through Phases 2–6 without the generation engine being ready, and Phase 5.5 builds it once we've learned from manual operation what generation actually needs to do.
+
+The generation sub-spec at `docs/specs/2026-05-03-generation.md` remains the canonical design; just implemented later than originally planned.
 
 **End-of-phase demo:**
 
@@ -289,6 +353,55 @@ Phase 7  Polish + Distribution
 **Spec:** to be written in Phase 5 (deferred from earlier brainstorm; diagrams 008 and 009 cover the design)
 
 **Estimated build:** 2 weeks for one dev, ~1 week parallel (sources / modes / sandbox / promote-flow / inspector UI).
+
+---
+
+## Phase 5.5 — Generation Engine _(was the original Phase 2, moved here 2026-05-04)_
+
+**Goal:** Build the full Generation Layer per `docs/specs/2026-05-03-generation.md`. By this point, we've manually authored and run avatars across Phases 1–5; we know what generation actually needs to do, what the right shape is, and whether the original sub-spec still fits without revision.
+
+**Why this is late in the phasing now:**
+
+- Generation is the highest-cost piece of the system: per-call API spend, prompt engineering, recording adapter setup, voice rules tuning, Claude Code SDK integration
+- Operating manually first reveals which generation patterns matter and which don't (per the brainstorm's risk mitigation: don't build the engine before knowing what it should drive)
+- The orchestrator (Phase 4) posts whatever's in the queue — operator-uploaded or AI-generated, equally valid. Generation is one source; manual is another.
+
+**End-of-phase demo:**
+
+1. After all prior phases: operator has been running avatars manually for some time.
+2. `personae chat <avatar>` opens an interactive REPL. Avatar replies in-character. Voice rules enforced.
+3. `personae preview-post <avatar> <setting>` generates a Flux image + Claude caption with `#AIgenerated` hashtag.
+4. `personae preview-voice <avatar> "text"` generates an ElevenLabs voice note.
+5. The "Generate with AI" entry points already in Phase 1 (backstory chat panel) get refactored to use the same Generation engine instead of the standalone `/generate/backstory*` endpoints; behavior unchanged from operator perspective.
+6. New action types added to the orchestrator dispatch (Phase 4): generated drafts now flow through the same HIL queue as manual drafts. The post composer (Phase 2) gains a "Generate caption" button that fills the caption field.
+
+**What ships:**
+
+- `@personae/generation` — full subsystem per `docs/specs/2026-05-03-generation.md`:
+  - Claude Code adapter (Agent SDK, no API key for Claude)
+  - ElevenLabs adapter (voice clone + TTS)
+  - Replicate / fal.ai adapter (Flux image gen)
+  - Recording adapter pattern (scenario-based fixtures)
+  - `generateReply` with tool-use + structured output
+  - `generateCaption`, `generateImage`, `generateVoiceNote`
+  - Voice rules enforcer (6 categories, deterministic regex/count)
+  - Retry/backoff + per-adapter concurrency caps
+  - Cost tracking (EL + Replicate; Claude reports $0)
+  - Catchphrase usage SQLite table
+- `apps/cli` — `personae chat`, `personae preview-post`, `personae preview-voice` commands (the Phase 1 stub gets fleshed out)
+- Cost dashboard surface in the web app
+- Health-check expansions: verify Claude Code SDK, EL clone capability, Replicate auth
+- Refactor of Phase 1's `/generate/backstory*` endpoints to delegate to the new engine
+
+**Subsystems:**
+
+- Generation (`@personae/generation`) — full
+- Voice rules enforcer — full
+- Persona Studio — small extension to expose `voice.md` rules to enforcer
+
+**Spec:** `docs/specs/2026-05-03-generation.md`
+
+**Estimated build:** 2 weeks single-dev, 1 week parallel.
 
 ---
 
