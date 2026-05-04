@@ -10,7 +10,11 @@
   },
   "dependencies": {
     "@personae/types": "workspace:*",
+    "better-sqlite3": "^11.3.0",
     "yaml": "^2.6.0",
     "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.0"
   }
 }

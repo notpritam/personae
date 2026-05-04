@@ -16,3 +16,5 @@
 - `assets.ts` — image library CRUD (files in assets/, metadata in index.jsonl)
 - `state.ts` — daily state CRUD on state.json
 - `render-persona.ts` — re-renders persona.md AUTO block from flagged events + memory entries
+- `ids.ts` — shared ULID-style id generator (`newPrefixedId`)
+- `identity.ts` — identity layer mapping (platform, handle) → person_id (JSONL canonical, SQLite cache)
