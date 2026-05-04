@@ -5,19 +5,27 @@ import type { PersonaInput, IdentityJson } from "@personae/types";
 
 export function defaultPersonaMarkdown(input: PersonaInput): string {
   return `<!-- persona.md schema v1 -->
-<!-- Avatar persona authored by operator. Edit freely; schema must validate. -->
+<!-- Avatar persona authored by operator. Edit the OPERATOR block freely; AUTO block is regenerated. -->
 
+<!-- BEGIN AUTO -->
+
+_no flagged entries — toggle 'include in persona.md' on events or memory to populate this block_
+
+<!-- END AUTO -->
+
+<!-- BEGIN OPERATOR -->
 # ${input.name}
 
 **Tagline:** ${input.tagline}
 
 ## Backstory
 
-Born ${input.born}.${input.family ? ` Family: ${input.family}` : ""}${input.what_they_do_online ? ` Currently: ${input.what_they_do_online}` : ""}
+Born ${input.born}.${input.family !== undefined ? ` Family: ${input.family}` : ""}${input.what_they_do_online !== undefined ? ` Currently: ${input.what_they_do_online}` : ""}
 
 ## Forbidden topics
 
 ${input.forbidden_topics.map((t) => `- ${t}`).join("\n")}
+<!-- END OPERATOR -->
 `;
 }
 

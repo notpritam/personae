@@ -6,6 +6,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Event } from "@personae/types";
 import { atomicWrite } from "./atomic-write.js";
+import { renderPersonaMd } from "./render-persona.js";
 import { eventsPath } from "./workspace.js";
 
 const ID_PREFIX = "evt_";
@@ -66,6 +67,7 @@ export async function addEvent(name: string, input: EventInput): Promise<Event> 
   };
   const all = await readAll(name);
   await writeAll(name, [...all, evt]);
+  if (evt.include_in_persona_md === true) await renderPersonaMd(name);
   return evt;
 }
 
@@ -83,12 +85,17 @@ export async function updateEvent(name: string, id: string, patch: Partial<Event
   };
   all[idx] = updated;
   await writeAll(name, all);
+  if (existing.include_in_persona_md === true || updated.include_in_persona_md === true) {
+    await renderPersonaMd(name);
+  }
   return updated;
 }
 
 export async function deleteEvent(name: string, id: string): Promise<void> {
   const all = await readAll(name);
+  const target = all.find((e) => e.id === id);
   const next = all.filter((e) => e.id !== id);
   if (next.length === all.length) throw new Error(`event ${id} not found`);
   await writeAll(name, next);
+  if (target?.include_in_persona_md === true) await renderPersonaMd(name);
 }

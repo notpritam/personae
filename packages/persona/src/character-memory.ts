@@ -7,6 +7,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { MemoryCategory, MemoryEntry } from "@personae/types";
 import { atomicWrite } from "./atomic-write.js";
+import { renderPersonaMd } from "./render-persona.js";
 import { memoryJsonlPath, memoryMdPath } from "./workspace.js";
 
 const ID_PREFIX = "mem_";
@@ -125,6 +126,7 @@ export async function addMemoryEntry(name: string, input: MemoryEntryInput): Pro
   const next = [...all, entry];
   await writeJsonl(name, next);
   await rerenderMd(name, next);
+  if (entry.include_in_persona_md === true) await renderPersonaMd(name);
   return entry;
 }
 
@@ -159,13 +161,18 @@ export async function updateMemoryEntry(
   all[idx] = updated;
   await writeJsonl(name, all);
   await rerenderMd(name, all);
+  if (existing.include_in_persona_md === true || updated.include_in_persona_md === true) {
+    await renderPersonaMd(name);
+  }
   return updated;
 }
 
 export async function deleteMemoryEntry(name: string, id: string): Promise<void> {
   const all = await readJsonl(name);
+  const target = all.find((e) => e.id === id);
   const next = all.filter((e) => e.id !== id);
   if (next.length === all.length) throw new Error(`memory entry ${id} not found`);
   await writeJsonl(name, next);
   await rerenderMd(name, next);
+  if (target?.include_in_persona_md === true) await renderPersonaMd(name);
 }
