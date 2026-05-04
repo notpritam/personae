@@ -3,9 +3,9 @@
 // Phase 1 only persists identity + backstory (PersonaInput). Voice/face/schedule are
 // placeholder steps that collect intent for later phases.
 
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChatPanel, type BackstoryDraft } from "../components/chat-panel.js";
+import { ChatPanel, type BackstoryDraft, type ChatPanelHandle } from "../components/chat-panel.js";
 import { api } from "../lib/api.js";
 
 type Step = "identity" | "backstory" | "voice" | "face" | "schedule" | "review";
@@ -35,11 +35,23 @@ function parseForbidden(raw: string): string[] {
     .filter((t) => t.length > 0);
 }
 
+function buildNotesMessage(state: WizardState): string {
+  const lines: string[] = [];
+  if (state.born.trim().length > 0) lines.push(`- Born: ${state.born.trim()}`);
+  if (state.family.trim().length > 0) lines.push(`- Family: ${state.family.trim()}`);
+  if (state.what_they_do_online.trim().length > 0)
+    lines.push(`- What they do online: ${state.what_they_do_online.trim()}`);
+  const forbidden = parseForbidden(state.forbidden_topics_raw);
+  if (forbidden.length > 0) lines.push(`- Forbidden topics: ${forbidden.join(", ")}`);
+  return `Update the draft to incorporate these notes:\n${lines.join("\n")}`;
+}
+
 export function AvatarWizard(): ReactElement {
   const [step, setStep] = useState<Step>("identity");
   const [state, setState] = useState<WizardState>(initialState);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const chatRef = useRef<ChatPanelHandle | null>(null);
   const navigate = useNavigate();
 
   const set = <K extends keyof WizardState>(key: K, value: WizardState[K]): void => {
@@ -160,8 +172,24 @@ export function AvatarWizard(): ReactElement {
                 <span className="block mt-1 text-xs text-gray-500">Parsed: {forbidden.join(" / ")}</span>
               )}
             </label>
+            <button
+              className="w-full px-3 py-2 border border-blue-600 text-blue-700 rounded text-sm hover:bg-blue-50 disabled:border-gray-300 disabled:text-gray-400 disabled:hover:bg-transparent"
+              onClick={() => chatRef.current?.sendUserMessage(buildNotesMessage(state))}
+              disabled={
+                state.born.trim().length === 0 &&
+                state.family.trim().length === 0 &&
+                state.what_they_do_online.trim().length === 0 &&
+                forbidden.length === 0
+              }
+            >
+              Send these notes to Claude →
+            </button>
+            <p className="text-xs text-gray-500">
+              Pushes whatever you've typed into the chat as a turn — ask Claude to incorporate it into the
+              draft. Faster than retyping in the chat.
+            </p>
           </div>
-          <ChatPanel name={state.name} tagline={state.tagline} onApply={onApplyDraft} />
+          <ChatPanel ref={chatRef} name={state.name} tagline={state.tagline} onApply={onApplyDraft} />
         </div>
         <div className="mt-6 flex gap-2">
           <button className="px-4 py-2 border rounded" onClick={() => setStep("identity")}>

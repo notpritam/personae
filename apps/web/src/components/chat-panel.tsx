@@ -1,15 +1,21 @@
 // apps/web/src/components/chat-panel.tsx
 // Interactive Claude chat panel for the avatar wizard's Backstory step.
-// Operator iterates with Claude on a structured draft (backstory + family + what_they_do_online);
+// Operator iterates with Claude on a structured draft (backstory + family + what_they_do_online).
 // "Use this draft" applies the latest draft to the wizard form fields.
+// Parent can also push a message in via the imperative `sendUserMessage` handle —
+// used by the wizard's "Send notes to Claude" shortcut.
 
-import { memo, useEffect, useRef, useState, type ReactElement } from "react";
+import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState, type ReactElement } from "react";
 import { api } from "../lib/api.js";
 
 export interface BackstoryDraft {
   backstory: string;
   family: string;
   what_they_do_online: string;
+}
+
+export interface ChatPanelHandle {
+  sendUserMessage: (content: string) => void;
 }
 
 interface ChatMessage {
@@ -25,7 +31,10 @@ interface ChatPanelProps {
 
 const SEED_USER_MESSAGE = "Draft an initial backstory.";
 
-function ChatPanelImpl({ name, tagline, onApply }: ChatPanelProps): ReactElement {
+function ChatPanelImpl(
+  { name, tagline, onApply }: ChatPanelProps,
+  ref: React.Ref<ChatPanelHandle>,
+): ReactElement {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [currentDraft, setCurrentDraft] = useState<BackstoryDraft | null>(null);
   const [input, setInput] = useState("");
@@ -33,6 +42,12 @@ function ChatPanelImpl({ name, tagline, onApply }: ChatPanelProps): ReactElement
   const [error, setError] = useState<string | null>(null);
   const seededRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  const loadingRef = useRef(false);
+
+  // Keep refs in sync each render so the imperative handle reads latest state.
+  messagesRef.current = messages;
+  loadingRef.current = loading;
 
   // Send a user message + the full prior history, append the response.
   const sendTurn = async (history: ChatMessage[], userContent: string): Promise<void> => {
@@ -52,6 +67,22 @@ function ChatPanelImpl({ name, tagline, onApply }: ChatPanelProps): ReactElement
       setLoading(false);
     }
   };
+
+  // Imperative handle so the wizard can push a message in from the form-side button.
+  useImperativeHandle(
+    ref,
+    () => ({
+      sendUserMessage: (content: string): void => {
+        const trimmed = content.trim();
+        if (trimmed.length === 0 || loadingRef.current) return;
+        void sendTurn(messagesRef.current, trimmed);
+      },
+    }),
+    // sendTurn closes over name/tagline; rebuild handle when those change so the
+    // outbound message is parameterized by the current avatar identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [name, tagline],
+  );
 
   // Auto-seed an initial draft when the panel mounts (once).
   useEffect(() => {
@@ -168,5 +199,6 @@ function ChatPanelImpl({ name, tagline, onApply }: ChatPanelProps): ReactElement
   );
 }
 
-export const ChatPanel = memo(ChatPanelImpl);
+const ChatPanelForwarded = forwardRef(ChatPanelImpl);
+export const ChatPanel = memo(ChatPanelForwarded);
 ChatPanel.displayName = "ChatPanel";
