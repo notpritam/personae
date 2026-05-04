@@ -5,6 +5,7 @@
 
 import { useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
+import { ChatPanel, type BackstoryDraft } from "../components/chat-panel.js";
 import { api } from "../lib/api.js";
 
 type Step = "identity" | "backstory" | "voice" | "face" | "schedule" | "review";
@@ -39,39 +40,21 @@ export function AvatarWizard(): ReactElement {
   const [state, setState] = useState<WizardState>(initialState);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // AI backstory generation state. Lives at the wizard level so it survives step changes.
-  const [aiHint, setAiHint] = useState("");
-  const [aiBackstory, setAiBackstory] = useState<string | null>(null);
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const set = <K extends keyof WizardState>(key: K, value: WizardState[K]): void => {
     setState((prev) => ({ ...prev, [key]: value }));
   };
 
-  const onGenerateBackstory = async (): Promise<void> => {
-    setAiGenerating(true);
-    setAiError(null);
-    try {
-      const trimmedHint = aiHint.trim();
-      const result = await api.generateBackstory(
-        trimmedHint.length > 0
-          ? { name: state.name, tagline: state.tagline, hint: trimmedHint }
-          : { name: state.name, tagline: state.tagline },
-      );
-      setAiBackstory(result.backstory);
-      // Auto-fill the fields the wizard actually persists.
-      setState((prev) => ({
-        ...prev,
-        family: result.family,
-        what_they_do_online: result.what_they_do_online,
-      }));
-    } catch (err) {
-      setAiError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setAiGenerating(false);
-    }
+  const onApplyDraft = (draft: BackstoryDraft): void => {
+    // Wizard persists family + what_they_do_online directly. The free-form `backstory`
+    // text remains visible in the chat history as inspiration; PersonaInput has no
+    // separate field for it.
+    setState((prev) => ({
+      ...prev,
+      family: draft.family,
+      what_they_do_online: draft.what_they_do_online,
+    }));
   };
 
   if (step === "identity") {
@@ -125,98 +108,60 @@ export function AvatarWizard(): ReactElement {
     const forbiddenOk = forbidden.length >= 1;
     const canContinue = bornOk && familyOk && wtdoOk && forbiddenOk;
     return (
-      <div className="p-8 max-w-xl mx-auto">
+      <div className="p-8 max-w-6xl mx-auto">
         <h1 className="text-2xl font-semibold">Backstory</h1>
-        <p className="mt-2 text-gray-600">Step 2 of 5 — facts the persona never forgets.</p>
-        <div className="mt-6 p-4 border rounded bg-blue-50">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-medium">Generate with AI</div>
-              <div className="text-xs text-gray-600">
-                Drafts family + online life from the name and tagline. Rough — edit before saving.
-              </div>
-            </div>
-            <button
-              className="px-3 py-2 bg-blue-600 text-white rounded text-sm disabled:bg-gray-300"
-              onClick={() => void onGenerateBackstory()}
-              disabled={aiGenerating}
-            >
-              {aiGenerating ? "Generating…" : "Generate"}
-            </button>
+        <p className="mt-2 text-gray-600">
+          Step 2 of 5 — facts the persona never forgets. Iterate with Claude on the right; click "Use this
+          draft" to fill family + online life on the left. Born and forbidden topics are still your call.
+        </p>
+        <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="space-y-4">
+            <label className="block">
+              <span className="block text-sm font-medium">Born (e.g. "March 2004, Tampa FL")</span>
+              <input
+                className="mt-1 w-full border rounded px-3 py-2"
+                type="text"
+                value={state.born}
+                onChange={(e) => set("born", e.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className="block text-sm font-medium">Family (optional, max 500)</span>
+              <textarea
+                className="mt-1 w-full border rounded px-3 py-2"
+                rows={3}
+                maxLength={500}
+                value={state.family}
+                onChange={(e) => set("family", e.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className="block text-sm font-medium">What they do online (optional, max 500)</span>
+              <textarea
+                className="mt-1 w-full border rounded px-3 py-2"
+                rows={3}
+                maxLength={500}
+                value={state.what_they_do_online}
+                onChange={(e) => set("what_they_do_online", e.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className="block text-sm font-medium">
+                Forbidden topics (comma-separated, at least one)
+              </span>
+              <input
+                className="mt-1 w-full border rounded px-3 py-2"
+                type="text"
+                placeholder="politics, weight, religion"
+                value={state.forbidden_topics_raw}
+                onChange={(e) => set("forbidden_topics_raw", e.target.value)}
+              />
+              {forbidden.length > 0 && (
+                <span className="block mt-1 text-xs text-gray-500">Parsed: {forbidden.join(" / ")}</span>
+              )}
+            </label>
           </div>
-          <label className="block mt-3">
-            <span className="block text-xs font-medium text-gray-700">Optional hint (max 500)</span>
-            <input
-              className="mt-1 w-full border rounded px-2 py-1 text-sm"
-              type="text"
-              maxLength={500}
-              placeholder="e.g. lives in Brooklyn, recently moved from Texas"
-              value={aiHint}
-              onChange={(e) => setAiHint(e.target.value)}
-              disabled={aiGenerating}
-            />
-          </label>
-          {aiError !== null && (
-            <div className="mt-3 p-2 border border-red-300 rounded bg-red-50 text-xs text-red-700">
-              AI generation failed: {aiError}. You can still write the backstory manually.
-            </div>
-          )}
-          {aiBackstory !== null && (
-            <div className="mt-3 p-2 border border-blue-200 rounded bg-white text-xs">
-              <div className="font-medium text-gray-700 mb-1">AI-suggested backstory (inspiration only):</div>
-              <div className="whitespace-pre-wrap text-gray-800">{aiBackstory}</div>
-              <div className="mt-2 text-gray-500">
-                Family + online life have been pre-filled below. Copy any details you like into Born or other
-                fields.
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="mt-6 space-y-4">
-          <label className="block">
-            <span className="block text-sm font-medium">Born (e.g. "March 2004, Tampa FL")</span>
-            <input
-              className="mt-1 w-full border rounded px-3 py-2"
-              type="text"
-              value={state.born}
-              onChange={(e) => set("born", e.target.value)}
-            />
-          </label>
-          <label className="block">
-            <span className="block text-sm font-medium">Family (optional, max 500)</span>
-            <textarea
-              className="mt-1 w-full border rounded px-3 py-2"
-              rows={3}
-              maxLength={500}
-              value={state.family}
-              onChange={(e) => set("family", e.target.value)}
-            />
-          </label>
-          <label className="block">
-            <span className="block text-sm font-medium">What they do online (optional, max 500)</span>
-            <textarea
-              className="mt-1 w-full border rounded px-3 py-2"
-              rows={3}
-              maxLength={500}
-              value={state.what_they_do_online}
-              onChange={(e) => set("what_they_do_online", e.target.value)}
-            />
-          </label>
-          <label className="block">
-            <span className="block text-sm font-medium">
-              Forbidden topics (comma-separated, at least one)
-            </span>
-            <input
-              className="mt-1 w-full border rounded px-3 py-2"
-              type="text"
-              placeholder="politics, weight, religion"
-              value={state.forbidden_topics_raw}
-              onChange={(e) => set("forbidden_topics_raw", e.target.value)}
-            />
-            {forbidden.length > 0 && (
-              <span className="block mt-1 text-xs text-gray-500">Parsed: {forbidden.join(" / ")}</span>
-            )}
-          </label>
+          <ChatPanel name={state.name} tagline={state.tagline} onApply={onApplyDraft} />
         </div>
         <div className="mt-6 flex gap-2">
           <button className="px-4 py-2 border rounded" onClick={() => setStep("identity")}>

@@ -57,4 +57,12 @@ export const api = {
     hint?: string;
   }): Promise<{ backstory: string; family: string; what_they_do_online: string }> =>
     req("/generate/backstory", { method: "POST", body: JSON.stringify(input) }),
+  generateBackstoryChat: (input: {
+    name: string;
+    tagline: string;
+    messages: Array<{ role: "user" | "assistant"; content: string }>;
+  }): Promise<{
+    message: string;
+    draft: { backstory: string; family: string; what_they_do_online: string };
+  }> => req("/generate/backstory-chat", { method: "POST", body: JSON.stringify(input) }),
 };
