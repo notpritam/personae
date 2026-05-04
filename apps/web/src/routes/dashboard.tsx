@@ -19,9 +19,14 @@ export function Dashboard(): ReactElement {
     <div className="p-8 max-w-4xl mx-auto">
       <header className="flex justify-between items-center">
         <h1 className="text-2xl font-semibold">Personae</h1>
-        <Link to="/avatars/new" className="px-4 py-2 bg-blue-600 text-white rounded">
-          + New avatar
-        </Link>
+        <div className="flex gap-2">
+          <Link to="/onboarding" className="px-4 py-2 border rounded text-sm text-gray-700 hover:bg-gray-50">
+            Settings
+          </Link>
+          <Link to="/avatars/new" className="px-4 py-2 bg-blue-600 text-white rounded">
+            + New avatar
+          </Link>
+        </div>
       </header>
       {avatars.length === 0 ? (
         <div className="mt-12 text-center text-gray-600">
