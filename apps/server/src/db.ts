@@ -30,6 +30,31 @@ CREATE TABLE IF NOT EXISTS posts (
   posted_at     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_posts_avatar_status ON posts(avatar_id, status);
+CREATE TABLE IF NOT EXISTS identity_index (
+  avatar_id  TEXT NOT NULL,
+  platform   TEXT NOT NULL,
+  handle     TEXT NOT NULL,
+  person_id  TEXT NOT NULL,
+  linked_at  TEXT NOT NULL,
+  PRIMARY KEY (avatar_id, platform, handle)
+);
+CREATE INDEX IF NOT EXISTS idx_identity_person ON identity_index(avatar_id, person_id);
+
+CREATE TABLE IF NOT EXISTS fan_index (
+  avatar_id    TEXT NOT NULL,
+  person_id    TEXT NOT NULL,
+  display_name TEXT,
+  msg_count    INTEGER NOT NULL DEFAULT 0,
+  last_seen    TEXT,
+  PRIMARY KEY (avatar_id, person_id)
+);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  file_pattern TEXT NOT NULL,
+  from_version INTEGER NOT NULL,
+  to_version   INTEGER NOT NULL,
+  ran_at       TEXT NOT NULL
+);
 `;
 
 let _db: ReturnType<typeof drizzle> | null = null;
