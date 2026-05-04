@@ -11,3 +11,8 @@
 - `templates.ts` — default starter content for new avatars
 - `workspace.ts` — `~/.personae/` path resolution
 - `atomic-write.ts` — temp + rename helper used by every disk write
+- `events.ts` — life-event timeline CRUD on events.jsonl
+- `character-memory.ts` — character self-knowledge CRUD on memory.jsonl + rendered memory.md
+- `assets.ts` — image library CRUD (files in assets/, metadata in index.jsonl)
+- `state.ts` — daily state CRUD on state.json
+- `render-persona.ts` — re-renders persona.md AUTO block from flagged events + memory entries

@@ -6,3 +6,8 @@ export * from "./validate.js";
 export * from "./templates.js";
 export * from "./workspace.js";
 export { atomicWrite } from "./atomic-write.js";
+export * from "./events.js";
+export * from "./character-memory.js";
+export * from "./assets.js";
+export * from "./state.js";
+export { renderPersonaMd } from "./render-persona.js";

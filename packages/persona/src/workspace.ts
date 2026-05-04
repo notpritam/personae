@@ -39,3 +39,31 @@ export function configPath(): string {
 export function dbPath(): string {
   return join(workspaceRoot(), "db.sqlite");
 }
+
+export function eventsPath(avatarName: string): string {
+  return join(avatarDir(avatarName), "events.jsonl");
+}
+
+export function memoryJsonlPath(avatarName: string): string {
+  return join(avatarDir(avatarName), "memory.jsonl");
+}
+
+export function memoryMdPath(avatarName: string): string {
+  return join(avatarDir(avatarName), "memory.md");
+}
+
+export function statePath(avatarName: string): string {
+  return join(avatarDir(avatarName), "state.json");
+}
+
+export function assetsDir(avatarName: string): string {
+  return join(avatarDir(avatarName), "assets");
+}
+
+export function assetsIndexPath(avatarName: string): string {
+  return join(assetsDir(avatarName), "index.jsonl");
+}
+
+export function assetFilePath(avatarName: string, filename: string): string {
+  return join(assetsDir(avatarName), filename);
+}
