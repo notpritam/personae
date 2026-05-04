@@ -19,8 +19,18 @@ export interface Fact {
   mode: "volunteered" | "asked" | "inferred-then-confirmed" | "inferred" | "operator-entered";
 }
 
+export interface FactConflict {
+  k: FactCategory;
+  existing_v: string;
+  existing_msg_id: string;
+  incoming_v: string;
+  incoming_msg_id: string;
+  rule: "stated-vs-stated" | "banlist";
+}
+
 export interface FactDelta {
   add: Fact[];
   supersede: { fact_key: string; superseded_by: string }[];
   no_op: number;
+  conflicts: FactConflict[];
 }
