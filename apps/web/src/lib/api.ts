@@ -1,6 +1,16 @@
 // apps/web/src/lib/api.ts
 // Tiny fetch wrapper. /api is proxied to localhost:7878 by vite dev server.
 
+import type {
+  AssetMeta,
+  AvatarState,
+  Event,
+  MemoryCategory,
+  MemoryEntry,
+  PostDraft,
+  PostStatus,
+} from "@personae/types";
+
 const BASE = "/api";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -65,4 +75,161 @@ export const api = {
     message: string;
     draft: { backstory: string; family: string; what_they_do_online: string };
   }> => req("/generate/backstory-chat", { method: "POST", body: JSON.stringify(input) }),
+
+  // Events
+  listEvents: (name: string): Promise<Event[]> => req(`/avatars/${encodeURIComponent(name)}/events`),
+  addEvent: (
+    name: string,
+    input: {
+      date: string;
+      title: string;
+      description?: string;
+      location?: string;
+      asset_id?: string;
+      mood_at_time?: string;
+      include_in_persona_md?: boolean;
+    },
+  ): Promise<Event> =>
+    req(`/avatars/${encodeURIComponent(name)}/events`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateEvent: (
+    name: string,
+    id: string,
+    patch: Partial<{
+      date: string;
+      title: string;
+      description: string;
+      location: string;
+      asset_id: string;
+      mood_at_time: string;
+      include_in_persona_md: boolean;
+    }>,
+  ): Promise<Event> =>
+    req(`/avatars/${encodeURIComponent(name)}/events/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteEvent: async (name: string, id: string): Promise<void> => {
+    const res = await fetch(`/api/avatars/${encodeURIComponent(name)}/events/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  },
+
+  // Memory
+  listMemory: (name: string): Promise<MemoryEntry[]> => req(`/avatars/${encodeURIComponent(name)}/memory`),
+  addMemoryEntry: (
+    name: string,
+    input: {
+      category: MemoryCategory;
+      key: string;
+      value: string;
+      context?: string;
+      include_in_persona_md?: boolean;
+    },
+  ): Promise<MemoryEntry> =>
+    req(`/avatars/${encodeURIComponent(name)}/memory`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateMemoryEntry: (
+    name: string,
+    id: string,
+    patch: Partial<{
+      category: MemoryCategory;
+      key: string;
+      value: string;
+      context: string;
+      include_in_persona_md: boolean;
+    }>,
+  ): Promise<MemoryEntry> =>
+    req(`/avatars/${encodeURIComponent(name)}/memory/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deleteMemoryEntry: async (name: string, id: string): Promise<void> => {
+    const res = await fetch(`/api/avatars/${encodeURIComponent(name)}/memory/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  },
+
+  // State
+  getState: (name: string): Promise<AvatarState> => req(`/avatars/${encodeURIComponent(name)}/state`),
+  updateState: (
+    name: string,
+    patch: {
+      mood?: string | null;
+      activity?: string | null;
+      location?: string | null;
+    },
+  ): Promise<AvatarState> =>
+    req(`/avatars/${encodeURIComponent(name)}/state`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+
+  // Assets — note: addAsset is multipart, doesn't use req() wrapper
+  listAssets: (name: string): Promise<AssetMeta[]> => req(`/avatars/${encodeURIComponent(name)}/assets`),
+  addAsset: async (
+    name: string,
+    input: { file: File; category: string; description?: string },
+  ): Promise<AssetMeta> => {
+    const form = new FormData();
+    form.append("file", input.file);
+    form.append("category", input.category);
+    if (input.description !== undefined) form.append("description", input.description);
+    const res = await fetch(`/api/avatars/${encodeURIComponent(name)}/assets`, {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    return (await res.json()) as AssetMeta;
+  },
+  deleteAsset: async (name: string, id: string): Promise<void> => {
+    const res = await fetch(`/api/avatars/${encodeURIComponent(name)}/assets/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  },
+  assetBytesUrl: (name: string, id: string): string =>
+    `/api/avatars/${encodeURIComponent(name)}/assets/${encodeURIComponent(id)}/bytes`,
+
+  // Posts
+  listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
+  listAllPosts: (status?: PostStatus): Promise<PostDraft[]> =>
+    req(status === undefined ? "/posts" : `/posts?status=${encodeURIComponent(status)}`),
+  addPost: (
+    name: string,
+    input: {
+      asset_id?: string | null;
+      caption?: string;
+      status?: PostStatus;
+    },
+  ): Promise<PostDraft> =>
+    req(`/avatars/${encodeURIComponent(name)}/posts`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updatePost: (
+    name: string,
+    id: number,
+    patch: Partial<{
+      asset_id: string | null;
+      caption: string;
+      status: PostStatus;
+    }>,
+  ): Promise<PostDraft> =>
+    req(`/avatars/${encodeURIComponent(name)}/posts/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    }),
+  deletePost: async (name: string, id: number): Promise<void> => {
+    const res = await fetch(`/api/avatars/${encodeURIComponent(name)}/posts/${id}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  },
 };
