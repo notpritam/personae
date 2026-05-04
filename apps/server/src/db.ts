@@ -19,6 +19,17 @@ CREATE TABLE IF NOT EXISTS avatars (
   updated_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_avatars_name ON avatars(name);
+CREATE TABLE IF NOT EXISTS posts (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  avatar_id     TEXT NOT NULL,
+  asset_id      TEXT,
+  caption       TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'draft',
+  created_at    TEXT NOT NULL,
+  scheduled_at  TEXT,
+  posted_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_posts_avatar_status ON posts(avatar_id, status);
 `;
 
 let _db: ReturnType<typeof drizzle> | null = null;
