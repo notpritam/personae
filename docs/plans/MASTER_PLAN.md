@@ -1,13 +1,18 @@
+<!-- docs/plans/MASTER_PLAN.md -->
+<!-- Living reference for the 7-phase build sequence + cross-cutting features. -->
+
 ---
+
 title: Personae — Master Plan
 date: 2026-05-03
 status: Active (canonical phasing reference)
 audience: operator, subagents, future contributors
+
 ---
 
 # Personae — Master Plan
 
-A living reference for *what we're building, in what order, and why*. Read this once before picking up any sub-spec or implementation plan. Updated as scope shifts.
+A living reference for _what we're building, in what order, and why_. Read this once before picking up any sub-spec or implementation plan. Updated as scope shifts.
 
 ## Vision (one paragraph)
 
@@ -48,6 +53,7 @@ Phase 7  Polish + Distribution
 7. Operator opens the avatar's detail view; can edit any field; changes persist.
 
 **What ships:**
+
 - pnpm workspace skeleton (apps/web, apps/cli, packages/persona, packages/types, etc.)
 - `apps/web` — React 19 + Vite frontend (skeleton, onboarding, wizard, dashboard)
 - `apps/server` — Hono backend on `localhost:7878`
@@ -61,6 +67,7 @@ Phase 7  Polish + Distribution
 - CI on push (typecheck + tests) per `docs/TESTING.md`
 
 **What does NOT ship in Phase 1:**
+
 - Any Claude / ElevenLabs / Replicate generation calls. The wizard collects keys and tests them, but generation runs in Phase 2.
 - Any Memory layer beyond the avatar files. No `people/`, no `identity_map.jsonl`, no `chat.jsonl` yet.
 - The Orchestrator. No `scheduled_actions`, no tick loop, no HIL queue.
@@ -69,15 +76,17 @@ Phase 7  Polish + Distribution
 - Any real platform connector (Phase 6).
 
 **Subsystems involved:**
+
 - Persona Studio (`@personae/persona`) — full
 - Foundation (workspace, backend, frontend, install) — full
 - Disclosure middleware (`@personae/disclosure`) — **stubbed** — bio prefix function exists but isn't applied (nothing to apply it to yet)
 
 **Specs that govern Phase 1:**
+
 - `docs/specs/2026-05-03-personae-parent-design.md` (parent — read once)
 - `docs/CONVENTIONS.md` (rules + pre-commit + testing)
 - `docs/TESTING.md` (5-layer testing)
-- *Persona Studio sub-spec* — to be written or rolled into Phase 1 plan
+- _Persona Studio sub-spec_ — to be written or rolled into Phase 1 plan
 
 **Estimated build:** 1.5–2 weeks for one developer, or ~1 week with 3 subagents in parallel (foundation + persona + UI).
 
@@ -97,6 +106,7 @@ Phase 7  Polish + Distribution
 6. `personae preview-voice maya "heyy babe"` — generates an ElevenLabs voice note using Maya's voice clone. Saves and plays.
 
 **What ships:**
+
 - `@personae/generation` — full subsystem per `docs/specs/2026-05-03-generation.md`:
   - Claude Code adapter (`@anthropic-ai/claude-code`, no API key)
   - ElevenLabs adapter
@@ -115,6 +125,7 @@ Phase 7  Polish + Distribution
 - Health-check expansions: verify Claude Code agent SDK works, verify EL clone capability, verify Replicate auth
 
 **What does NOT ship in Phase 2:**
+
 - Memory of conversations — chat.jsonl exists but is per-CLI-session, not per-user
 - Identity layer (no `identity_map.jsonl`, no `people/`)
 - Fact extraction's full pipeline (no `facts.md` writes yet)
@@ -122,6 +133,7 @@ Phase 7  Polish + Distribution
 - Playground (chat is CLI-only)
 
 **Subsystems:**
+
 - Generation (`@personae/generation`) — full
 - Voice rules enforcer — full
 - Persona Studio — small extension to expose `voice.md` rules to enforcer
@@ -146,6 +158,7 @@ Phase 7  Polish + Distribution
 6. `personae merge-persons maya prs_aaa prs_bbb` — interactive merge UI in CLI / web. Operator confirms. `_merged/` archive folder created. identity_map updated.
 
 **What ships:**
+
 - `@personae/memory` — full subsystem per `docs/specs/2026-05-03-memory-store.md`:
   - identity_map.jsonl + SQLite identity_index cache
   - Per-platform `chat.jsonl` + `state.json`
@@ -165,11 +178,13 @@ Phase 7  Polish + Distribution
 - Web dashboard extensions — per-avatar people list, person detail view (read-only initially)
 
 **What does NOT ship in Phase 3:**
+
 - Orchestrator (validator and summarizer run via CLI command in Phase 3; the periodic scheduling comes in Phase 4)
 - Trainer (per-user signals don't accumulate yet; HIL doesn't exist)
 - Playground UI (chat still CLI-only)
 
 **Subsystems:**
+
 - Memory (`@personae/memory`) — full
 - Generation — extended to wire fact extraction into Memory's append path
 
@@ -194,6 +209,7 @@ Phase 7  Polish + Distribution
 7. Backend crashes mid-action. On restart, `recoverOnStartup()` resets orphaned claims, expires old HIL items, runs `verifyConsistency`. Dashboard shows recovery report.
 
 **What ships:**
+
 - `@personae/orchestrator` — full subsystem per `docs/specs/2026-05-03-orchestrator.md`:
   - Scheduler tick loop (30s, atomic claim via `UPDATE...RETURNING`)
   - Action dispatch table (8 v1 types)
@@ -214,10 +230,12 @@ Phase 7  Polish + Distribution
 - Web dashboard extensions — HIL approval inbox, kill switches, audit log viewer, advisor suggestions card
 
 **What does NOT ship in Phase 4:**
+
 - Playground UI (still CLI-driven)
 - Real-platform connectors (no IG, no TG, no X, no Gmail yet)
 
 **Subsystems:**
+
 - Orchestrator (`@personae/orchestrator`) — full
 - Disclosure (`@personae/disclosure`) — full (v1-scope: 5 lines)
 - Generation extension — Advisor's `ask()` method, distillLessons + distillSummary fully wired
@@ -246,6 +264,7 @@ Phase 7  Polish + Distribution
 9. Time-jump: simulate "30 days later," verify state aged correctly.
 
 **What ships:**
+
 - `@personae/playground` — full subsystem (sub-spec to be written when this phase comes around):
   - Three test-user origins (hand-built / from existing brain / manual paste-import)
   - Three platform interaction modes (DM / Thread / Email)
@@ -258,10 +277,12 @@ Phase 7  Polish + Distribution
 - Web dashboard major addition — playground tab, three-column layout, live brain inspector, audit-log streaming via SSE
 
 **What does NOT ship in Phase 5:**
+
 - Real-platform connectors (Phase 6)
 - Heavy disclosure (C2PA, watermark, voice tone, first-DM line) — Phase 6
 
 **Subsystems:**
+
 - Playground (`@personae/playground`) — full
 - Orchestrator extension — playground actions added to dispatch table
 
@@ -278,7 +299,7 @@ Phase 7  Polish + Distribution
 **End-of-phase demo:**
 
 1. After Phase 5: avatar validated extensively in playground.
-2. Operator clicks "Connect Instagram" in dashboard. Embedded Chromium opens. Operator logs in (handles 2FA). Cookies + storage captured to `avatars/maya/playwright-profile/` *or* Claude computer-use grabs the session.
+2. Operator clicks "Connect Instagram" in dashboard. Embedded Chromium opens. Operator logs in (handles 2FA). Cookies + storage captured to `avatars/maya/playwright-profile/` _or_ Claude computer-use grabs the session.
 3. Bio auto-updates to `🤖 AI | <tagline>`. C2PA metadata added to images. Voice notes get 1-second identifier tone.
 4. Schedule recurring action: "feed_post Mon/Wed/Fri 9am." Tick fires. Generation produces image + caption with `#AIgenerated` hashtag. Disclosure middleware applies. HIL queue holds the draft. Operator approves. Posts to IG.
 5. Real user DMs Maya. Inbox poller picks it up. Identity resolution (new person → create record). Reply pipeline (same as playground). HIL queue. Operator approves. Reply lands.
@@ -286,6 +307,7 @@ Phase 7  Polish + Distribution
 7. Repeat for Telegram, X, Gmail.
 
 **What ships:**
+
 - `@personae/platforms` — finally:
   - Decision deferred from parent spec amendment 1: Claude computer-use OR Playwright (depends on what's most reliable when Phase 6 arrives)
   - Per-platform handler (Instagram first, then TG / X / Gmail)
@@ -302,11 +324,13 @@ Phase 7  Polish + Distribution
 - Auto-send graduation toggle per avatar
 
 **What does NOT ship in Phase 6:**
+
 - Cross-platform broadcast (post same content to multiple platforms simultaneously)
 - Fuzzy-match identity merge (operator-confirmed only stays the rule)
 - Persona drift detection (advisor v2)
 
 **Subsystems:**
+
 - Platforms (`@personae/platforms`) — full
 - Disclosure — heavy version
 - Orchestrator extension — new action types
@@ -333,6 +357,7 @@ Phase 7  Polish + Distribution
 8. Public landing page (separate repo) shows what the tool does + link to GitHub.
 
 **What ships:**
+
 - Distribution scripts (curl install, npm bin entry, signed mac app build)
 - Full README + LICENSE + CONTRIBUTING + CHANGELOG
 - GitHub Actions CI workflow
@@ -343,30 +368,149 @@ Phase 7  Polish + Distribution
 
 ---
 
+## Cross-cutting feature: Persona Graph (avatar ↔ family/relations linking)
+
+Avatars often refer to other people in their backstory — family members, friends, colleagues, partners. The Persona Graph is the structured representation of those relationships, and the path by which a referenced person can themselves become a fully-authored avatar.
+
+### Phase 1.5 — Persona Graph: name-only family list (lightweight)
+
+**Goal:** When authoring an avatar, capture family/relations as a structured list (name + relationship + optional one-line note), not a free-text blob. Renders into the avatar's `persona.md` automatically. No separate avatar records yet — these are just names the parent avatar refers to.
+
+**End-of-phase artifact:**
+
+- Avatar wizard step 2 (backstory) gains a "Family / relations" sub-form: array of `{ name, relationship, note? }` rows
+- `persona.md` template renders this as a `## Family` section
+- `PersonaInput` schema gains `family_relations?: Array<{ name: string; relationship: string; note?: string }>` (the existing free-text `family` stays as a fallback for unstructured cases)
+- Detail page shows the family list and lets the operator edit/add/remove
+
+**Estimated build:** ~3 days (schema additive, wizard form addition, detail UI, persona template change, migration of existing free-text `family` to keep it round-trip-clean).
+
+### Phase 3 — Persona Graph: bidirectional relationship records
+
+**Goal:** Family members listed by name in Phase 1.5 can be promoted to their own person records inside Memory's `people/<id>/`. Bidirectional links: if Maya's mother is "Anna," and we author Anna as her own avatar, the link is mutual — Anna's record knows Maya is her daughter. No persona.md duplication; the relationship lives in the graph.
+
+**End-of-phase artifact:**
+
+- "Promote to person" action on a family-relation row → creates a `people/<id>/` record with `identities.json`, empty per-platform folders
+- Person record stores back-references: `{ avatar_relations: [{ avatar_id, relationship_to_them }] }`
+- Memory's `loadContext` can include "what this person says about Anna" + "what Anna's record says about herself" when generating
+- Operator can navigate from Maya's family list → Anna's person record
+
+**Estimated build:** ~1 week (sits cleanly on top of Memory sub-spec, additive).
+
+### Phase 5 — Persona Graph: family members as avatars themselves
+
+**Goal:** A relation can be promoted from a person record to its own full avatar (with persona/voice/flux). Family members can interact with each other (in playground first; v2 in real platforms). Mother avatar replies to Daughter avatar's posts. Family-aware generation prompts ("you're talking to your sister, not a stranger").
+
+**End-of-phase artifact:**
+
+- "Promote person to avatar" action on a person record → kicks the person record into the avatar wizard, pre-filled with what we already know
+- Playground gains a "family interaction" mode where two avatars converse
+- Generation prompts include relationship context (`<relations>You are talking to ${their_name}, your ${relationship}.</relations>`)
+- Cross-avatar memory: Anna's brain knows what Maya has said to her, Maya's brain knows what Anna has said back
+
+**Estimated build:** ~1.5 weeks (touches Playground sub-spec + Generation prompt structure).
+
+### What's NOT in the Persona Graph (deliberately)
+
+- No automatic relationship inference from conversation (Phase 6+ at earliest, only with explicit operator confirmation per merge rule)
+- No support for non-family relationships (friends, exes, colleagues) until family-linking proves out — same data model will absorb them later
+- No social-graph visualization UI in v1 — the graph is editable as forms and rendered in markdown; a graph visualizer is a polish item
+
+---
+
+## Cross-cutting feature: Idea Pipeline (reference accounts → curated post ideas)
+
+Avatars need a steady stream of post ideas. Operators identify "reference accounts" — public Instagram / X / TikTok / Threads accounts whose content style or topics fit the avatar — and a scheduled job pulls recent posts, distills them into idea cards (title + summary + suggested avatar-voice angle + category), and queues them in a curation inbox. Operator approves as-is, edits, or discards each card; approved ideas become drafts that go through the regular generation + HIL pipeline.
+
+This is what differentiates Personae from "generate at random" tools — the avatar produces content informed by what's already working in its niche, instead of context-free prompts that produce generic output.
+
+### Phase 4.5 — Idea Pipeline scaffold (manual ideas only, no scraping)
+
+**Goal:** The idea inbox UI exists. Operators can manually paste an idea (URL, screenshot, or freeform text), Claude distills it into the standard card shape, the card sits in the inbox awaiting approval. Approved cards generate a draft post via Generation. No scraping yet.
+
+**End-of-phase artifact:**
+
+- New SQLite tables: `idea_cards` (id, avatar_id, title, summary, suggested_angle, category, source_url?, source_kind, status, created_at, resolved_at, draft_action_id?)
+- Idea inbox UI in the dashboard — cards filterable by status (queued / approved / edited / discarded / drafted)
+- Manual entry form: paste URL, paste raw text, or upload a screenshot (description-only — image not stored)
+- Generation endpoint that takes raw input and returns the structured card shape
+- Approve action: triggers Generation to produce a post draft → lands in the existing HIL queue with a back-reference to the idea card
+- Edit-then-approve: operator edits the suggested angle before kicking off generation
+- Audit trail: every draft carries `source_idea_card_id` so the operator can trace generated content back to its source
+
+**Estimated build:** ~1 week, builds on Phase 4's Orchestrator + HIL queue.
+
+### Phase 6.5 — Reference accounts + scheduled scraping
+
+**Goal:** Operator configures reference accounts per avatar. A scheduled action `idea_scrape` runs every 2–4 hours per account (operator-tunable, e.g. 2h for high-volume accounts, 4–6h for slow ones). Uses the same Claude-computer-use mechanism Phase 6 brought online for real-platform connectors. Pulls recent public posts, distills each into idea cards.
+
+**End-of-phase artifact:**
+
+- New SQLite table: `reference_accounts` (id, avatar_id, platform, handle, scrape_interval_hours, last_scraped_at, last_post_seen_id, paused, notes)
+- Reference accounts UI per avatar: add / remove / pause / set interval
+- New action type in Orchestrator dispatch: `idea_scrape` — recurring per `reference_accounts` row
+- Scrape handler uses Claude computer-use to navigate to the public profile, read the recent posts since `last_post_seen_id`, return structured post objects
+- Distillation step (via Generation): post → idea card with category + suggested angle
+- Cards land in the idea inbox (Phase 4.5 already built the UI)
+- Per-card "view source" button → opens the original public URL in a new tab
+- Operator can mute / unmute / change interval at any time
+
+**Estimated build:** ~1.5 weeks, sits on top of Phase 6's platform connectors + Phase 4.5's idea inbox.
+
+### Phase 7+ — Trend synthesis + multi-account aggregation
+
+**Goal:** Once 5+ reference accounts exist for an avatar, surface cross-account patterns: "3 of your reference accounts posted about X this week" → one aggregated card with the angle the avatar would take. Suggest schedule slots based on when reference accounts typically post (operator's avatar tends to land posts when its reference accounts go viral).
+
+**End-of-phase artifact:**
+
+- "Themes" view: aggregated cards grouped by detected topic
+- Optimal posting time recommendations
+- Trending detector: flags topics that appear across multiple references
+
+**Estimated build:** ~1 week, polish on top of Phase 6.5.
+
+### Hard redlines for the Idea Pipeline
+
+These are not negotiable. Same spirit as the parent design's redlines:
+
+1. **No verbatim copying.** The card stores the operator-visible _angle_ (an instruction to the avatar's voice), not the raw scraped content. Generation explicitly rephrases through the avatar's persona — never a direct paste.
+2. **Public accounts only.** No scraping behind login. No DMs. No private accounts. No paid-tier-only content. The configured handle must resolve to a publicly visible profile.
+3. **ToS-respectful cadence.** Per-platform rate limits same as Phase 6's real-platform connector. If a platform's ToS explicitly forbids automated reading, the connector for that platform refuses to scrape (idea entries become manual-only).
+4. **Source attribution in the audit log.** Every generated draft from an idea card has `source_idea_card_id` and the original `source_url`. Operators can trace any post back to what inspired it.
+5. **Plagiarism guard in the UI.** Idea inbox warns: "This is inspired by `<source>`. Make sure your post is meaningfully different — same topic is fine, same wording is not." Generation is instructed to differentiate substantially from the source.
+6. **No reference-account targeting based on engagement metrics.** We do NOT track "this account gets 100k likes per post — let's mimic them harder." That's the manipulation-extraction shape. Reference accounts are about topical fit, not ROI optimization.
+
+### Why this lives outside Phase 1
+
+This feature requires Generation (Phase 2), Orchestrator + HIL (Phase 4), and ideally the real-platform connector stack for scraping (Phase 6). Phase 4.5 brings the manual half (inbox + curation flow); Phase 6.5 brings the scrape half. Documented now so the SQLite schemas and HIL queue accommodate it from the start.
+
+---
+
 ## Cross-cutting concerns (apply across all phases)
 
-| Concern | Spec | Notes |
-|---|---|---|
-| Hard redlines (no money tracking, no vulnerability mapping, mandatory disclosure, never deflect AI) | `docs/specs/2026-05-03-personae-parent-design.md` §3 | Enforced in code, never optional |
-| Conventions (file headers, folder context.md, feature folder rich context.md, public exports, one concept per file, test layout) | `docs/CONVENTIONS.md` | Pre-commit-enforced from Phase 1 onward |
-| Testing (5 layers, 90% line / 85% branch coverage on domain packages, recording adapter pattern, TDD workflow) | `docs/TESTING.md` | TDD required from Phase 1 onward |
-| Pre-commit pipeline (husky + lint-staged + oxlint + prettier + tsc + custom rule checks + vitest) | `docs/CONVENTIONS.md` | Set up in Phase 1 |
-| Security in depth | All sub-specs | Banlist on fact extraction, no Anthropic API key (Claude Code SDK), API keys via OS keychain |
+| Concern                                                                                                                          | Spec                                                 | Notes                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Hard redlines (no money tracking, no vulnerability mapping, mandatory disclosure, never deflect AI)                              | `docs/specs/2026-05-03-personae-parent-design.md` §3 | Enforced in code, never optional                                                             |
+| Conventions (file headers, folder context.md, feature folder rich context.md, public exports, one concept per file, test layout) | `docs/CONVENTIONS.md`                                | Pre-commit-enforced from Phase 1 onward                                                      |
+| Testing (5 layers, 90% line / 85% branch coverage on domain packages, recording adapter pattern, TDD workflow)                   | `docs/TESTING.md`                                    | TDD required from Phase 1 onward                                                             |
+| Pre-commit pipeline (husky + lint-staged + oxlint + prettier + tsc + custom rule checks + vitest)                                | `docs/CONVENTIONS.md`                                | Set up in Phase 1                                                                            |
+| Security in depth                                                                                                                | All sub-specs                                        | Banlist on fact extraction, no Anthropic API key (Claude Code SDK), API keys via OS keychain |
 
 ---
 
 ## Specs index (canonical reference)
 
-| Path | Subsystem | Status |
-|---|---|---|
-| `docs/specs/2026-05-03-personae-parent-design.md` | Parent design + amendments | Signed off · Amendment 1 (learning loop) |
-| `docs/specs/2026-05-03-memory-store.md` | `@personae/memory` | Draft |
-| `docs/specs/2026-05-03-generation.md` | `@personae/generation` | Draft |
-| `docs/specs/2026-05-03-orchestrator.md` | `@personae/orchestrator` | Draft |
-| *to come* | `@personae/persona` (Persona Studio) | Phase 1 |
-| *to come* | `@personae/disclosure` | Phase 4 (full) |
-| *to come* | `@personae/playground` | Phase 5 |
-| *to come* | `@personae/platforms` | Phase 6 |
+| Path                                              | Subsystem                            | Status                                   |
+| ------------------------------------------------- | ------------------------------------ | ---------------------------------------- |
+| `docs/specs/2026-05-03-personae-parent-design.md` | Parent design + amendments           | Signed off · Amendment 1 (learning loop) |
+| `docs/specs/2026-05-03-memory-store.md`           | `@personae/memory`                   | Draft                                    |
+| `docs/specs/2026-05-03-generation.md`             | `@personae/generation`               | Draft                                    |
+| `docs/specs/2026-05-03-orchestrator.md`           | `@personae/orchestrator`             | Draft                                    |
+| _to come_                                         | `@personae/persona` (Persona Studio) | Phase 1                                  |
+| _to come_                                         | `@personae/disclosure`               | Phase 4 (full)                           |
+| _to come_                                         | `@personae/playground`               | Phase 5                                  |
+| _to come_                                         | `@personae/platforms`                | Phase 6                                  |
 
 ---
 
@@ -393,11 +537,11 @@ Phase 7  Polish + Distribution
 
 ## Phase ordering rationale
 
-- Phase 1 first because authoring is value-zero without the *thing* to author. Operators get something to look at and edit.
+- Phase 1 first because authoring is value-zero without the _thing_ to author. Operators get something to look at and edit.
 - Phase 2 next because generation gives the avatar voice. CLI is the cheapest way to validate before building UI.
 - Phase 3 next because memory makes the avatar consistent across conversations. Without it, every chat is amnesiac.
-- Phase 4 next because the orchestrator + HIL + trainer make the system *learn*. Without it, the avatar is a static voice.
-- Phase 5 next because playground gives the operator a way to *test* before exposing to real platforms. The hardest-to-test moments are caught here.
+- Phase 4 next because the orchestrator + HIL + trainer make the system _learn_. Without it, the avatar is a static voice.
+- Phase 5 next because playground gives the operator a way to _test_ before exposing to real platforms. The hardest-to-test moments are caught here.
 - Phase 6 next because real-platform exposure is the highest-risk surface. Everything that came before serves to de-risk this.
 - Phase 7 last because distribution is what turns a tool into a project. Don't ship until the previous 6 phases are stable.
 
