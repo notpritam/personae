@@ -1,0 +1,6 @@
+/* apps/web/src/index.css */
+/* Tailwind base + custom global tweaks. */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

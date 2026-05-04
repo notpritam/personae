@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+# .husky/pre-commit
+# Pre-commit pipeline per docs/CONVENTIONS.md.
+
+set -e
+
+# 1. lint-staged (prettier + oxlint --fix on staged)
+pnpm exec lint-staged
+
+# 2. oxlint full (strict, no auto-fix)
+pnpm lint
+
+# 3. typecheck
+pnpm typecheck
+
+# 4. file-header lint (Rule 1)
+git diff --cached --name-only --diff-filter=ACMR | xargs -r pnpm exec tsx scripts/lint-file-headers.ts
+
+# 5. folder-context lint (Rule 2)
+pnpm exec tsx scripts/lint-folder-context.ts
+
+# 6. tests for affected packages
+pnpm exec vitest related --run
