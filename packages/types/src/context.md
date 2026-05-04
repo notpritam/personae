@@ -17,3 +17,6 @@ The package's TypeScript source. Each file owns one concept group.
 - `assets.ts` — AssetMeta + AssetCategory (image library metadata)
 - `state.ts` — AvatarState (daily mood/activity/location snapshot)
 - `posts.ts` — PostDraft + PostStatus (post draft records)
+- `facts.ts` — Fact (schema v2 with provenance) + FactCategory/Confidence/Status + FactDelta
+- `identity.ts` — IdentityMapEntry + ContextBundle + PlatformState + PersonContextSnapshot
+- `people.ts` — IdentitiesJson + MergeReport + AutoResolveLevel

@@ -10,3 +10,6 @@ export * from "./memory.js";
 export * from "./assets.js";
 export * from "./state.js";
 export * from "./posts.js";
+export * from "./facts.js";
+export * from "./identity.js";
+export * from "./people.js";
