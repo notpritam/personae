@@ -1,14 +1,7 @@
 // packages/persona/src/facts.ts
 // facts.md schema v2: hand-written parser + renderer + conflict-resolution policy + banlist.
 
-import type {
-  Fact,
-  FactCategory,
-  FactConfidence,
-  FactConflict,
-  FactDelta,
-  FactStatus,
-} from "@personae/types";
+import type { Fact, FactCategory, FactConfidence, FactDelta, FactStatus } from "@personae/types";
 
 export const FACTS_SCHEMA_VERSION = 2;
 
