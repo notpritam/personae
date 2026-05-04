@@ -67,3 +67,69 @@ export function assetsIndexPath(avatarName: string): string {
 export function assetFilePath(avatarName: string, filename: string): string {
   return join(assetsDir(avatarName), filename);
 }
+
+export function identityMapPath(avatarName: string): string {
+  return join(avatarDir(avatarName), "identity_map.jsonl");
+}
+
+export function peopleDir(avatarName: string): string {
+  return join(avatarDir(avatarName), "people");
+}
+
+export function personDir(avatarName: string, personId: string): string {
+  return join(peopleDir(avatarName), personId);
+}
+
+export function personIdentitiesPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "identities.json");
+}
+
+export function personFactsPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "facts.md");
+}
+
+export function personLikesPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "likes.md");
+}
+
+export function personDislikesPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "dislikes.md");
+}
+
+export function personBoundariesPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "boundaries.md");
+}
+
+export function personTimelinePath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "timeline.md");
+}
+
+export function personTraceLogPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "trace_log.jsonl");
+}
+
+export function personValidatorLogPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "validator_log.jsonl");
+}
+
+export function platformsDir(avatarName: string): string {
+  return join(avatarDir(avatarName), "platforms");
+}
+
+export function platformHandleDir(avatarName: string, platform: string, handle: string): string {
+  // Sanitize handle for filesystem — replace any "/" or "\" with "_"
+  const safe = handle.replaceAll(/[/\\]/g, "_");
+  return join(platformsDir(avatarName), platform, safe);
+}
+
+export function platformChatPath(avatarName: string, platform: string, handle: string): string {
+  return join(platformHandleDir(avatarName, platform, handle), "chat.jsonl");
+}
+
+export function platformStatePath(avatarName: string, platform: string, handle: string): string {
+  return join(platformHandleDir(avatarName, platform, handle), "state.json");
+}
+
+export function mergedArchiveDir(avatarName: string, mergeStamp: string): string {
+  return join(peopleDir(avatarName), "_merged", mergeStamp);
+}
