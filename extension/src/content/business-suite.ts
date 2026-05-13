@@ -32,22 +32,39 @@ if (location.pathname.startsWith("/latest/home")) {
 }
 
 if (location.pathname.startsWith("/latest/inbox/all")) {
-  // The URL fragment (#personae-claim=...) may already have been stripped by
-  // BS's router before document_idle, so we can't rely on it. Ask the SW —
-  // it tracks (tabId → sender) authoritatively via thread-tab-manager.
-  chrome.runtime.sendMessage(
-    { kind: "claim_sender" },
-    (resp: { sender_name?: string | null; is_worker?: boolean } | undefined) => {
-      const isWorker = resp?.is_worker === true;
-      if (isWorker) {
-        log.info("content: worker tab (SW-confirmed) — starting thread scraper", {
+  // Two signals can identify a worker tab:
+  //   (a) the URL fragment #personae-claim=<sender> we wrote when spawning,
+  //   (b) the SW's per-tab claim map (authoritative — survives router rewrites).
+  // Try the hash first since it's synchronous; fall back to the SW query if
+  // BS's router stripped the hash before document_idle.
+  log.info("content: inbox/all loaded", {
+    href: location.href,
+    hash: location.hash,
+    search: location.search,
+  });
+
+  const hashClaimMatch = /(?:^|&|#)personae-claim=([^&]+)/.exec(location.hash || "");
+  if (hashClaimMatch && hashClaimMatch[1]) {
+    log.info("content: worker tab (hash claim) — starting thread scraper", {
+      sender_name: decodeURIComponent(hashClaimMatch[1]),
+    });
+    startThreadScraper();
+  } else {
+    chrome.runtime.sendMessage(
+      { kind: "claim_sender" },
+      (resp: { sender_name?: string | null; is_worker?: boolean } | undefined) => {
+        log.info("content: claim_sender response", {
+          is_worker: resp?.is_worker === true,
           sender_name: resp?.sender_name ?? null,
         });
-        startThreadScraper();
-      } else {
-        log.info("content: monitor tab — starting inbox-list scraper");
-        startInboxListScraper();
-      }
-    },
-  );
+        if (resp?.is_worker === true) {
+          log.info("content: worker tab (SW-confirmed) — starting thread scraper");
+          startThreadScraper();
+        } else {
+          log.info("content: monitor tab — starting inbox-list scraper");
+          startInboxListScraper();
+        }
+      },
+    );
+  }
 }
