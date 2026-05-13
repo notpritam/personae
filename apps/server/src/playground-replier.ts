@@ -17,24 +17,7 @@ import {
 } from "@personae/persona";
 import { asPersonId, type Platform } from "@personae/types";
 import { readContext } from "./fan-summarizer.js";
-import type { ExecFn } from "./claude-replier.js";
-import { spawn } from "node:child_process";
-
-const defaultExec: ExecFn = (cmd, args, stdin) =>
-  new Promise((resolve) => {
-    const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    p.stdout.on("data", (d: Buffer) => {
-      stdout += d.toString();
-    });
-    p.stderr.on("data", (d: Buffer) => {
-      stderr += d.toString();
-    });
-    p.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
-    p.stdin.write(stdin);
-    p.stdin.end();
-  });
+import { defaultExec, type ExecFn } from "./exec.js";
 
 async function loadIfExists(path: string): Promise<string> {
   try {

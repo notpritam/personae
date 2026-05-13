@@ -4,7 +4,6 @@
 // existing facts/notes. Mirrors claude-replier.ts's exec abstraction so tests
 // can inject a fake.
 
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -22,28 +21,9 @@ import {
   readProfile,
   renderFacts,
 } from "@personae/persona";
+import { defaultExec, type ExecFn } from "./exec.js";
 
-export type ExecFn = (
-  cmd: string,
-  args: string[],
-  stdin: string,
-) => Promise<{ code: number; stdout: string; stderr: string }>;
-
-const defaultExec: ExecFn = (cmd, args, stdin) =>
-  new Promise((resolve) => {
-    const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    p.stdout.on("data", (d: Buffer) => {
-      stdout += d.toString();
-    });
-    p.stderr.on("data", (d: Buffer) => {
-      stderr += d.toString();
-    });
-    p.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
-    p.stdin.write(stdin);
-    p.stdin.end();
-  });
+export type { ExecFn };
 
 export interface SummarizerOpts {
   exec?: ExecFn;

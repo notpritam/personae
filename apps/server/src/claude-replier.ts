@@ -1,32 +1,12 @@
 // apps/server/src/claude-replier.ts
 // Builds a Claude prompt from persona+voice+chat tail and spawns the local `claude` CLI to generate a reply.
 
-import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import type { Platform } from "@personae/types";
 import { personaPath, readChatTail, voicePath } from "@personae/persona";
+import { defaultExec, type ExecFn } from "./exec.js";
 
-export type ExecFn = (
-  cmd: string,
-  args: string[],
-  stdin: string,
-) => Promise<{ code: number; stdout: string; stderr: string }>;
-
-const defaultExec: ExecFn = (cmd, args, stdin) =>
-  new Promise((resolve) => {
-    const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    p.stdout.on("data", (d: Buffer) => {
-      stdout += d.toString();
-    });
-    p.stderr.on("data", (d: Buffer) => {
-      stderr += d.toString();
-    });
-    p.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
-    p.stdin.write(stdin);
-    p.stdin.end();
-  });
+export type { ExecFn };
 
 async function loadIfExists(path: string): Promise<string> {
   try {
