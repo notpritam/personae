@@ -83,13 +83,24 @@ export async function createPerson(
   const linkedAt = new Date().toISOString();
   const entry: IdentityMapEntry = { platform, handle, person_id: personId, linked_at: linkedAt };
 
-  await appendIdentityMap(avatarName, entry);
-
+  // Contended write goes through SQLite first. If we lose the race (UNIQUE
+  // constraint), someone else already created this person — re-resolve and
+  // return their id without touching JSONL files.
   const db = getIdentityDb();
-  db.prepare(
-    "INSERT INTO identity_index (avatar_id, platform, handle, person_id, linked_at) VALUES (?, ?, ?, ?, ?)",
-  ).run(avatarName, platform, handle, personId, linkedAt);
+  try {
+    db.prepare(
+      "INSERT INTO identity_index (avatar_id, platform, handle, person_id, linked_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(avatarName, platform, handle, personId, linkedAt);
+  } catch (e) {
+    if (e instanceof Error && /UNIQUE constraint failed/i.test(e.message)) {
+      const winner = await resolveIdentity(avatarName, platform, handle);
+      if (winner) return winner;
+    }
+    throw e;
+  }
 
+  // We won the race — write the canonical JSONL files.
+  await appendIdentityMap(avatarName, entry);
   const identities: IdentitiesJson = {
     person_id: personId,
     identities: [{ platform, handle, linked_at: linkedAt }],
