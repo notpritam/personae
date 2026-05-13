@@ -8,7 +8,6 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { initDb } from "./db.js";
 import { readConfig } from "./config.js";
-import { info } from "./log.js";
 import { health } from "./routes/health.js";
 import { config as configRoute } from "./routes/config.js";
 import { avatars } from "./routes/avatars.js";
@@ -26,14 +25,17 @@ import { ExtensionBridge } from "./ws/extension-bridge.js";
 import { OutboundQueue } from "./ws/outbound-queue.js";
 import {
   appendThreadMessages,
+  createPerson,
   extensionSecretPath,
+  resolveIdentity,
   writeHomeSnapshot,
   writeInboxList,
   writeInboxSnapshot,
 } from "@personae/persona";
+import type { Platform } from "@personae/types";
 import { processInboundDM } from "./ig-handler.js";
 import { generateReply } from "./claude-replier.js";
-import { warn } from "./log.js";
+import { info, warn } from "./log.js";
 
 async function main(): Promise<void> {
   await initDb();
@@ -81,22 +83,64 @@ async function main(): Promise<void> {
         );
       },
       onInboxList: (m) => {
-        void writeInboxList(paired, m.platform, m.threads).catch((err) =>
-          warn("inbox_list.write_failed", { platform: m.platform, err: String(err) }),
-        );
+        const platform = m.platform as Platform;
+        void (async () => {
+          try {
+            await writeInboxList(paired, m.platform, m.threads);
+          } catch (err) {
+            warn("inbox_list.write_failed", { platform: m.platform, err: String(err) });
+          }
+          // Fan pipeline: ensure a person record exists for every sender in the
+          // snapshot. createPerson is a no-op when (platform, handle) already
+          // resolves, so this is safe to call on every inbox refresh.
+          for (const row of m.threads) {
+            try {
+              const existing = await resolveIdentity(paired, platform, row.thread_key);
+              if (existing === null) {
+                const personId = await createPerson(paired, platform, row.thread_key);
+                info("fan.created", { platform, handle: row.thread_key, person_id: personId });
+              }
+            } catch (err) {
+              warn("fan.create_failed", {
+                platform,
+                handle: row.thread_key,
+                err: String(err),
+              });
+            }
+          }
+        })();
       },
       onThreadMessages: (m) => {
-        void appendThreadMessages(
-          paired,
-          m.platform,
-          m.thread_key,
-          m.participant_name,
-          m.participant_avatar_url,
-          m.messages,
-          { replace: m.replace === true },
-        ).catch((err) =>
-          warn("thread_messages.append_failed", { thread_key: m.thread_key, err: String(err) }),
-        );
+        const platform = m.platform as Platform;
+        void (async () => {
+          try {
+            await appendThreadMessages(
+              paired,
+              m.platform,
+              m.thread_key,
+              m.participant_name,
+              m.participant_avatar_url,
+              m.messages,
+              { replace: m.replace === true },
+            );
+          } catch (err) {
+            warn("thread_messages.append_failed", { thread_key: m.thread_key, err: String(err) });
+          }
+          // Fan pipeline: ensure a person record exists for this sender.
+          try {
+            let personId = await resolveIdentity(paired, platform, m.thread_key);
+            if (personId === null) {
+              personId = await createPerson(paired, platform, m.thread_key);
+              info("fan.created", { platform, handle: m.thread_key, person_id: personId });
+            }
+          } catch (err) {
+            warn("fan.create_failed", {
+              platform,
+              handle: m.thread_key,
+              err: String(err),
+            });
+          }
+        })();
       },
     });
     const liveBridge = bridge;
