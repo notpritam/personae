@@ -22,6 +22,15 @@ const ALLOWLIST_PATTERNS: RegExp[] = [
   /\.yml$/,
   /\.yaml$/,
   /package\.json$/,
+  // Binary / image assets
+  /\.png$/,
+  /\.jpe?g$/,
+  /\.gif$/,
+  /\.svg$/,
+  /\.ico$/,
+  /\.woff2?$/,
+  /\.ttf$/,
+  /\.eot$/,
 ];
 
 export function checkFileHeader(path: string, content: string): CheckResult {

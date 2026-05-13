@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Personae Bridge",
+  "version": "0.0.1",
+  "description": "Bridges Meta Business Suite messages to the local personae server.",
+  "permissions": ["storage", "tabs", "scripting"],
+  "host_permissions": ["https://business.facebook.com/*", "http://127.0.0.1:7878/*"],
+  "background": { "service_worker": "src/background/index.ts", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://business.facebook.com/latest/inbox/*"],
+      "js": ["src/content/business-suite.ts"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": { "default_popup": "src/popup/index.html", "default_title": "Personae" },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

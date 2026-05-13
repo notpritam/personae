@@ -9,5 +9,9 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc -b"
+  },
+  "dependencies": {
+    "@personae/persona": "workspace:*",
+    "commander": "^12.0.0"
   }
 }

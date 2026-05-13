@@ -1,0 +1,46 @@
+/* extension/src/popup/popup.css */
+/* Styles for the Personae extension popup. */
+body {
+  width: 280px;
+  font-family: -apple-system, sans-serif;
+  margin: 0;
+  padding: 12px;
+}
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.dot.connected {
+  background: #2ecc71;
+}
+.dot.disconnected {
+  background: #e74c3c;
+}
+.dot.connecting {
+  background: #f39c12;
+}
+.dot.auth_failed {
+  background: #8e44ad;
+}
+input {
+  width: 100%;
+  padding: 8px;
+  margin: 8px 0;
+  box-sizing: border-box;
+  font-family: monospace;
+  font-size: 12px;
+}
+button {
+  width: 100%;
+  padding: 8px;
+  cursor: pointer;
+}
+.muted {
+  color: #666;
+  font-size: 12px;
+  margin-top: 8px;
+}

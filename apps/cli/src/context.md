@@ -5,4 +5,5 @@
 
 ## Contents
 
-- `index.ts` — entry point (Phase 1 stub; real commands in Phase 2)
+- `index.ts` — CLI entry point, commander router
+- `commands/` — individual command handlers
