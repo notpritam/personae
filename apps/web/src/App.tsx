@@ -17,6 +17,7 @@ import { Playground } from "./routes/playground.js";
 import { Rules } from "./routes/rules.js";
 import { ScrapedPosts } from "./routes/scraped-posts.js";
 import { ScrapedPostDetail } from "./routes/scraped-post-detail.js";
+import { Comments } from "./routes/comments.js";
 import { Approvals } from "./routes/approvals.js";
 import { Content } from "./routes/content.js";
 import { Connections } from "./routes/connections.js";
@@ -35,6 +36,7 @@ export function App(): ReactElement {
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/posts" element={<ScrapedPosts />} />
         <Route path="/posts/:post_id" element={<ScrapedPostDetail />} />
+        <Route path="/comments" element={<Comments />} />
         <Route path="/playground" element={<Playground />} />
         <Route path="/rules" element={<Rules />} />
         <Route path="/approvals" element={<Approvals />} />

@@ -263,6 +263,24 @@ export interface ScrapedCommentRow {
   status: "pending" | "replied" | "dismissed" | "skipped" | "stale";
 }
 
+export interface FlatCommentRow {
+  comment_id: string;
+  post_id: string;
+  meta_post_id: string | null;
+  commenter_handle: string;
+  person_id: string | null;
+  utime: number;
+  text_preview: string | null;
+  likes_count: number;
+  status: "pending" | "replied" | "dismissed" | "skipped" | "stale";
+  first_seen_at: string;
+  last_seen_at: string;
+  post_caption: string | null;
+  post_thumbnail_url: string | null;
+  post_media_url: string | null;
+  post_media_type: string | null;
+}
+
 export interface ScrapedPostMeta {
   schema_version: 1;
   post_id: string;
@@ -710,6 +728,18 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/unarchive`, {
       method: "POST",
     }),
+  // Flat list of every scraped comment across every post — for the
+  // /comments dashboard overview.
+  listAllComments: (
+    name: string,
+    opts: { limit?: number; status?: "pending" | "replied" | "dismissed" | "skipped" } = {},
+  ): Promise<FlatCommentRow[]> => {
+    const q = new URLSearchParams();
+    if (opts.limit !== undefined) q.set("limit", String(opts.limit));
+    if (opts.status !== undefined) q.set("status", opts.status);
+    const qs = q.toString();
+    return req(`/avatars/${encodeURIComponent(name)}/comments${qs.length > 0 ? "?" + qs : ""}`);
+  },
 
   // Posts (operator-authored drafts — separate concept from scraped posts)
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

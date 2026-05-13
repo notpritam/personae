@@ -105,6 +105,7 @@ export function Sidebar({
         <SectionLabel collapsed={collapsed}>Comms</SectionLabel>
         <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" collapsed={collapsed} />
         <SidebarNavItem to="/posts" icon={<PostsIcon />} label="Posts" collapsed={collapsed} />
+        <SidebarNavItem to="/comments" icon={<CommentsIcon />} label="Comments" collapsed={collapsed} />
         <SidebarNavItem
           to="/approvals"
           icon={<CheckIcon />}
@@ -273,6 +274,16 @@ function MemoryIcon(): ReactElement {
       <path d="M6 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2" />
       <path d="M9 8h6" />
       <path d="M9 12h6" />
+    </svg>
+  );
+}
+
+function CommentsIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M21 12c0 4.418-4.03 8-9 8-1.21 0-2.36-.21-3.41-.6L3 21l1.8-4.59C3.66 15.15 3 13.64 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+      <path d="M8 11h8" />
+      <path d="M8 14h5" />
     </svg>
   );
 }

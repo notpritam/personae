@@ -24,6 +24,7 @@ import { playground as playgroundRoute } from "./routes/playground.js";
 import { rules as rulesRoute } from "./routes/rules.js";
 import { makeApprovalsRoute } from "./routes/approvals.js";
 import { postsList as postsListRoute, mountPostsRefresh } from "./routes/posts-list.js";
+import { commentsList as commentsListRoute } from "./routes/comments-list.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
 import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
@@ -516,6 +517,7 @@ async function main(): Promise<void> {
     },
   });
   perAvatar.route("/:name/scraped-posts", postsListRoute);
+  perAvatar.route("/:name/comments", commentsListRoute);
   perAvatar.route("/:name/inbox", inboxRoute);
   perAvatar.route("/:name/home", homeRoute);
   perAvatar.route("/:name/fans", fansRoute);
