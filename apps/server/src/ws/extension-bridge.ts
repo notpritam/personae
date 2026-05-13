@@ -8,6 +8,7 @@ import {
   type Envelope,
   type WsMessage,
   type InboundDmMsg,
+  type InboxSnapshotMsg,
   type OutboundReplyMsg,
 } from "@personae/extension-bridge";
 import type { OutboundQueue } from "./outbound-queue.js";
@@ -23,6 +24,7 @@ export interface ExtensionBridgeOpts {
   pairedAvatar: string;
   queue: OutboundQueue;
   onInbound: (m: InboundDmMsg) => void;
+  onInboxSnapshot?: (m: InboxSnapshotMsg) => void;
 }
 
 const SERVER_VERSION = "0.0.0";
@@ -80,6 +82,9 @@ export class ExtensionBridge {
         return;
       case "inbound_dm":
         this.opts.onInbound(msg);
+        return;
+      case "inbox_snapshot":
+        this.opts.onInboxSnapshot?.(msg);
         return;
       case "send_result":
         return;

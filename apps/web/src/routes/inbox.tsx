@@ -1,163 +1,161 @@
 // apps/web/src/routes/inbox.tsx
-// Unified, platform-badged DM inbox. Left rail = platform filter chips + thread
-// list across every selected live connector. Right pane is a Phase 8 placeholder
-// for the transcript + reply composer.
+// Scrape-driven inbox. The browser extension dumps a snapshot of the
+// Business Suite thread list to ~/.personae/avatars/<n>/scrape/inbox_<platform>.json;
+// this route reads that file plus the per-thread chat.jsonl tail.
 
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useAppShell } from "../components/app-shell.js";
-import { useConnectors } from "../hooks/use-connectors.js";
-import { PlatformBadge } from "../components/platform-badge.js";
-import { PlatformFilter } from "../components/platform-filter.js";
-import type { Platform } from "../lib/api.js";
+import {
+  api,
+  type InboxSnapshot,
+  type Platform,
+  type ScrapedThreadEntry,
+  type ThreadMessage,
+} from "../lib/api.js";
 
-interface ThreadRow {
-  platform: Platform;
-  thread_id: string;
-  participant: string;
-  snippet: string;
-  last_activity_at: string | null;
-  unread: number;
-}
-
-function asThreadRow(value: unknown, platform: Platform): ThreadRow | null {
-  if (typeof value !== "object" || value === null) return null;
-  const v = value as Record<string, unknown>;
-  const threadId = typeof v.thread_id === "string" ? v.thread_id : null;
-  const participant = typeof v.participant === "string" ? v.participant : null;
-  if (threadId === null || participant === null) return null;
-  const snippet = typeof v.snippet === "string" ? v.snippet : "";
-  const lastActivityAt = typeof v.last_activity_at === "string" ? v.last_activity_at : null;
-  const unread = typeof v.unread === "number" ? v.unread : 0;
-  return { platform, thread_id: threadId, participant, snippet, last_activity_at: lastActivityAt, unread };
-}
-
-function formatTimestamp(iso: string | null): string {
-  if (iso === null) return "";
+function formatLastActivity(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString();
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  if (sameDay) {
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function initialFor(name: string): string {
+  const c = name.trim().charAt(0);
+  return c.length > 0 ? c.toUpperCase() : "?";
+}
+
+interface AvatarBubbleProps {
+  url?: string;
+  name: string;
+}
+
+function AvatarBubble({ url, name }: AvatarBubbleProps): ReactElement {
+  if (url !== undefined && url !== "") {
+    return <img src={url} alt="" className="w-10 h-10 rounded-full object-cover shrink-0 bg-gray-100" />;
+  }
+  return (
+    <div className="w-10 h-10 rounded-full shrink-0 bg-gradient-to-br from-indigo-400 to-purple-500 text-white text-sm font-semibold flex items-center justify-center">
+      {initialFor(name)}
+    </div>
+  );
 }
 
 export function Inbox(): ReactElement {
   const { selectedAvatar } = useAppShell();
-  const { connectors, loaded } = useConnectors(selectedAvatar);
-
-  const liveConnectors = useMemo(() => connectors.filter((c) => c.connected), [connectors]);
-  const available = useMemo(() => liveConnectors.map((c) => c.platform), [liveConnectors]);
-  const availableKey = useMemo(() => [...available].sort().join(","), [available]);
-
-  const [selected, setSelected] = useState<Set<Platform>>(() => new Set(available));
-  const [threads, setThreads] = useState<ThreadRow[] | null>(null);
-  const [activeThread, setActiveThread] = useState<ThreadRow | null>(null);
-
-  // Re-sync filter chips when the set of live connectors changes.
-  useEffect(() => {
-    setSelected(new Set(availableKey === "" ? [] : (availableKey.split(",") as Platform[])));
-  }, [availableKey]);
-
-  const selectedKey = useMemo(() => [...selected].sort().join(","), [selected]);
+  const [snapshot, setSnapshot] = useState<InboxSnapshot | null>(null);
+  const [snapshotsLoaded, setSnapshotsLoaded] = useState(false);
+  const [active, setActive] = useState<ScrapedThreadEntry | null>(null);
+  const [messages, setMessages] = useState<ThreadMessage[] | null>(null);
 
   useEffect(() => {
-    if (selectedAvatar === null) return;
-    let cancelled = false;
-    const platforms: Platform[] = selectedKey === "" ? [] : (selectedKey.split(",") as Platform[]);
-    if (platforms.length === 0) {
-      setThreads([]);
+    if (selectedAvatar === null) {
+      setSnapshot(null);
+      setSnapshotsLoaded(false);
+      setActive(null);
       return;
     }
-    setThreads(null);
-    Promise.all(
-      platforms.map((p) =>
-        fetch(`/api/avatars/${encodeURIComponent(selectedAvatar)}/dm/${p}/threads`)
-          .then((r) => (r.ok ? r.json() : []))
-          .then((list: unknown): ThreadRow[] => {
-            if (!Array.isArray(list)) return [];
-            const mapped: ThreadRow[] = [];
-            for (const item of list) {
-              const row = asThreadRow(item, p);
-              if (row !== null) mapped.push(row);
-            }
-            return mapped;
-          })
-          .catch((): ThreadRow[] => []),
-      ),
-    ).then((groups) => {
-      if (cancelled) return;
-      const merged = groups.flat();
-      merged.sort((a, b) => (b.last_activity_at ?? "").localeCompare(a.last_activity_at ?? ""));
-      setThreads(merged);
-    });
+    let cancelled = false;
+    setSnapshotsLoaded(false);
+    api
+      .listInboxSnapshots(selectedAvatar)
+      .then((snaps) => {
+        if (cancelled) return;
+        setSnapshot(snaps[0] ?? null);
+        setSnapshotsLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSnapshot(null);
+        setSnapshotsLoaded(true);
+      });
     return (): void => {
       cancelled = true;
     };
-  }, [selectedAvatar, selectedKey]);
+  }, [selectedAvatar]);
 
-  // Clear active thread if it no longer matches the selected filter set.
-  useEffect(() => {
-    if (activeThread === null) return;
-    if (!selected.has(activeThread.platform)) setActiveThread(null);
-  }, [selected, activeThread]);
-
-  if (selectedAvatar === null) return <div className="p-8">Pick a persona first.</div>;
-
-  if (loaded && liveConnectors.length === 0) {
-    return (
-      <div className="p-8 max-w-2xl mx-auto">
-        <h1 className="text-2xl font-semibold mb-2">Inbox</h1>
-        <p className="text-sm text-gray-600">
-          No platforms are connected for @{selectedAvatar} yet. Visit{" "}
-          <a href="/connections" className="text-blue-600 hover:underline">
-            Connections
-          </a>{" "}
-          to wire up a connector.
-        </p>
-      </div>
+  const threads = useMemo<ScrapedThreadEntry[]>(() => {
+    if (snapshot === null) return [];
+    return [...snapshot.threads].sort((a, b) =>
+      (b.last_activity_ts ?? "").localeCompare(a.last_activity_ts ?? ""),
     );
+  }, [snapshot]);
+
+  // Load chat tail when active thread changes.
+  useEffect(() => {
+    if (selectedAvatar === null || active === null || snapshot === null) {
+      setMessages(null);
+      return;
+    }
+    let cancelled = false;
+    setMessages(null);
+    api
+      .listThreadMessages(selectedAvatar, snapshot.platform as Platform, active.sender_name)
+      .then((tail) => {
+        if (cancelled) return;
+        setMessages(tail);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMessages([]);
+      });
+    return (): void => {
+      cancelled = true;
+    };
+  }, [selectedAvatar, active, snapshot]);
+
+  if (selectedAvatar === null) {
+    return <div className="p-8">Pick a persona first.</div>;
   }
 
   return (
     <div className="grid grid-cols-[minmax(280px,30%)_1fr] h-screen">
       <aside className="border-r border-gray-200 bg-white overflow-y-auto">
         <div className="p-4 border-b border-gray-100">
-          <h1 className="text-lg font-semibold mb-3">Inbox</h1>
-          <PlatformFilter available={available} selected={selected} onChange={setSelected} />
+          <h1 className="text-lg font-semibold">Inbox</h1>
+          {snapshot !== null && (
+            <div className="text-[11px] text-gray-400 mt-1">
+              {snapshot.platform} · updated {formatLastActivity(snapshot.updated_at)}
+            </div>
+          )}
         </div>
-        {threads === null ? (
+        {!snapshotsLoaded ? (
           <div className="p-6 text-sm text-gray-500">loading…</div>
         ) : threads.length === 0 ? (
           <div className="p-6 text-sm text-gray-500">
-            No threads yet. Backend thread index ships in Phase 8.
+            No threads scraped yet — extension hasn&apos;t sent a snapshot.
           </div>
         ) : (
           <ul>
             {threads.map((t) => {
-              const isActive =
-                activeThread !== null &&
-                activeThread.platform === t.platform &&
-                activeThread.thread_id === t.thread_id;
+              const isActive = active !== null && active.thread_key === t.thread_key;
               return (
-                <li key={`${t.platform}:${t.thread_id}`}>
+                <li key={t.thread_key}>
                   <button
                     type="button"
-                    onClick={() => setActiveThread(t)}
-                    className={`w-full text-left px-4 py-3 border-b border-gray-100 hover:bg-gray-50 ${
+                    onClick={() => setActive(t)}
+                    className={`w-full text-left px-4 py-3 border-b border-gray-100 hover:bg-gray-50 flex items-start gap-3 ${
                       isActive ? "bg-blue-50" : ""
                     }`}
                   >
-                    <div className="flex items-center gap-2 mb-1">
-                      <PlatformBadge platform={t.platform} />
-                      <span className="text-sm font-medium truncate">{t.participant}</span>
-                      {t.unread > 0 && (
-                        <span className="ml-auto text-xs bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full">
-                          {t.unread}
+                    <AvatarBubble
+                      {...(t.avatar_url !== undefined ? { url: t.avatar_url } : {})}
+                      name={t.sender_name}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <span className="text-sm font-medium truncate">{t.sender_name}</span>
+                        {t.unread === true && <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />}
+                        <span className="ml-auto text-[11px] text-gray-400 shrink-0 whitespace-nowrap">
+                          {formatLastActivity(t.last_activity_ts)}
                         </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="text-xs text-gray-600 truncate flex-1">{t.snippet}</div>
-                      <div className="text-[11px] text-gray-400 shrink-0 whitespace-nowrap">
-                        {formatTimestamp(t.last_activity_at)}
                       </div>
+                      <div className="text-xs text-gray-600 line-clamp-1">{t.snippet}</div>
                     </div>
                   </button>
                 </li>
@@ -167,26 +165,50 @@ export function Inbox(): ReactElement {
         )}
       </aside>
 
-      <section className="bg-gray-50 flex items-center justify-center">
-        {activeThread === null ? (
-          <div className="text-sm text-gray-500">Pick a thread to read or reply.</div>
+      <section className="bg-gray-50 flex flex-col h-screen overflow-hidden">
+        {active === null ? (
+          <div className="flex-1 flex items-center justify-center text-sm text-gray-500">
+            Pick a thread to read.
+          </div>
         ) : (
-          <ThreadDetailPlaceholder thread={activeThread} />
+          <>
+            <header className="border-b border-gray-200 bg-white px-6 py-4 flex items-center gap-3">
+              <AvatarBubble
+                {...(active.avatar_url !== undefined ? { url: active.avatar_url } : {})}
+                name={active.sender_name}
+              />
+              <div>
+                <div className="font-semibold">{active.sender_name}</div>
+                <div className="text-xs text-gray-500">{snapshot?.platform ?? ""}</div>
+              </div>
+            </header>
+            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+              {messages === null ? (
+                <div className="text-sm text-gray-500">loading…</div>
+              ) : messages.length === 0 ? (
+                <div className="text-sm text-gray-500">No messages logged for this thread yet.</div>
+              ) : (
+                messages.map((m, i) => (
+                  <div
+                    key={m.message_id ?? `${m.ts}:${i}`}
+                    className={`flex ${m.dir === "out" ? "justify-end" : "justify-start"}`}
+                  >
+                    <div
+                      className={`max-w-[70%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap ${
+                        m.dir === "out"
+                          ? "bg-blue-500 text-white rounded-br-sm"
+                          : "bg-gray-200 text-gray-900 rounded-bl-sm"
+                      }`}
+                    >
+                      {m.text}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
         )}
       </section>
-    </div>
-  );
-}
-
-function ThreadDetailPlaceholder({ thread }: { thread: ThreadRow }): ReactElement {
-  return (
-    <div className="w-full h-full p-6 overflow-y-auto bg-white">
-      <div className="flex items-center gap-2 text-xs text-gray-500 mb-2">
-        <PlatformBadge platform={thread.platform} />
-        <span>thread {thread.thread_id}</span>
-      </div>
-      <h2 className="font-semibold mb-2">{thread.participant}</h2>
-      <div className="text-sm text-gray-600">Phase 8 wires the real transcript + reply composer here.</div>
     </div>
   );
 }

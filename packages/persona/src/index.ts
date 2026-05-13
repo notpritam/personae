@@ -11,6 +11,13 @@ export * from "./character-memory.js";
 export * from "./assets.js";
 export * from "./state.js";
 export * from "./platform-thread.js";
+export {
+  writeInboxSnapshot,
+  readInboxSnapshot,
+  listAllInboxSnapshots,
+  type InboxSnapshot,
+  type InboxThreadEntry,
+} from "./inbox-snapshot.js";
 export { renderPersonaMd } from "./render-persona.js";
 export {
   setIdentityDb,

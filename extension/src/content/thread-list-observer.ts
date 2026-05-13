@@ -12,8 +12,18 @@ export interface ThreadActivity {
   snippet: string;
 }
 
+export interface ThreadSnapshotEntry {
+  thread_key: string;
+  sender_name: string;
+  snippet: string;
+  last_activity_ts?: string;
+  avatar_url?: string;
+  unread?: boolean;
+}
+
 export interface ThreadListObserverOpts {
   onActivity: (activity: ThreadActivity) => void;
+  onSnapshot?: (threads: ThreadSnapshotEntry[]) => void;
 }
 
 export function startThreadListObserver(opts: ThreadListObserverOpts): () => void {
@@ -30,37 +40,75 @@ export function startThreadListObserver(opts: ThreadListObserverOpts): () => voi
       log.info("thread-list: seeded", { rowCount: rows.length });
       seeded = true;
     }
+    const snapshot: ThreadSnapshotEntry[] = [];
+    const seenSnapshotKeys = new Set<string>();
     for (const row of rows) {
-      // Skip nested surface-wrapper spans that share the same row context.
-      // We want the topmost row matching the surface — the outermost wrapper.
-      // Heuristic: only act on rows whose nearest <a href="/latest/inbox/..."> hasn't been seen with the same snippet.
-      const anchor = row.querySelector<HTMLAnchorElement>(
-        'a[href*="/latest/inbox/"][href*="selected_item_id="]',
-      );
-      if (!anchor) continue;
-      let url: URL;
-      try {
-        url = new URL(anchor.href, location.href);
-      } catch {
-        continue;
-      }
-      const threadId = url.searchParams.get("selected_item_id") ?? "";
-      if (!threadId) continue;
-
       // Extract title + snippet defensively.
       const textBlocks = Array.from(row.querySelectorAll<HTMLElement>("div._4ik4"));
       const senderName = textBlocks[0]?.textContent?.trim() ?? "";
       const snippet = textBlocks[1]?.textContent?.trim() ?? "";
       if (!senderName) continue;
 
+      // Try to extract the deep-link anchor + selected_item_id; tolerate absence.
+      const anchor = row.querySelector<HTMLAnchorElement>(
+        'a[href*="/latest/inbox/"][href*="selected_item_id="]',
+      );
+      let threadId = "";
+      if (anchor) {
+        try {
+          const url = new URL(anchor.href, location.href);
+          threadId = url.searchParams.get("selected_item_id") ?? "";
+        } catch {
+          threadId = "";
+        }
+      }
+
+      // Snapshot entry — every parseable row, regardless of dedup state.
+      // thread_key falls back to sender_name when no selected_item_id is available.
+      const threadKey = threadId !== "" ? threadId : senderName;
+      if (!seenSnapshotKeys.has(threadKey)) {
+        seenSnapshotKeys.add(threadKey);
+        // Try to extract round profile pic at <img class="img"> width 48.
+        let avatarUrl: string | undefined;
+        const img = row.querySelector<HTMLImageElement>("img.img");
+        if (img && img.src) avatarUrl = img.src;
+
+        // Try to extract last activity ts from <abbr data-utime="<unix>">.
+        let lastActivityTs: string | undefined;
+        const abbr = row.querySelector<HTMLElement>("abbr[data-utime]");
+        if (abbr) {
+          const utime = abbr.getAttribute("data-utime");
+          if (utime !== null) {
+            const n = Number(utime);
+            if (Number.isFinite(n) && n > 0) {
+              lastActivityTs = new Date(n * 1000).toISOString();
+            }
+          }
+        }
+
+        // Unread heuristic — presence of an x14d9hfi-marked node anywhere in
+        // the row indicates unread styling. Defensive: omit when uncertain.
+        let unread: boolean | undefined;
+        const unreadNode = row.querySelector(".x14d9hfi");
+        if (unreadNode !== null) unread = true;
+
+        const entry: ThreadSnapshotEntry = {
+          thread_key: threadKey,
+          sender_name: senderName,
+          snippet,
+        };
+        if (lastActivityTs !== undefined) entry.last_activity_ts = lastActivityTs;
+        if (avatarUrl !== undefined) entry.avatar_url = avatarUrl;
+        if (unread !== undefined) entry.unread = unread;
+        snapshot.push(entry);
+      }
+
+      // Activity emission path — unchanged: requires a deep-link threadId,
+      // dedupes on snippet, and skips the initial seeding pass.
+      if (!anchor || threadId === "") continue;
       const lastSnippet = lastSnippetByThreadId.get(threadId);
       if (lastSnippet === snippet) continue;
       lastSnippetByThreadId.set(threadId, snippet);
-
-      // Skip the initial seeding pass — only emit when we already had a value
-      // OR when the snippet is non-empty (snippet="" can mean the row is still loading).
-      // For first-time seen rows, skip the initial emit (we don't want to retroactively
-      // open worker tabs for the whole backlog the moment the monitor tab loads).
       if (lastSnippet === undefined) {
         // Seed only — don't emit.
         continue;
@@ -73,6 +121,10 @@ export function startThreadListObserver(opts: ThreadListObserverOpts): () => voi
         sender_name: senderName,
         snippet,
       });
+    }
+
+    if (opts.onSnapshot && snapshot.length > 0) {
+      opts.onSnapshot(snapshot);
     }
   };
 

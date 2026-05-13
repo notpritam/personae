@@ -59,6 +59,31 @@ export interface AvatarBundle {
   flux: string;
 }
 
+export interface ScrapedThreadEntry {
+  thread_key: string;
+  sender_name: string;
+  snippet: string;
+  last_activity_ts: string;
+  avatar_url?: string;
+  unread?: boolean;
+}
+
+export interface InboxSnapshot {
+  schema_version: 1;
+  platform: Platform;
+  updated_at: string;
+  threads: ScrapedThreadEntry[];
+}
+
+export interface ThreadMessage {
+  ts: string;
+  dir: "in" | "out";
+  text: string;
+  via: Platform;
+  draft_id?: string;
+  message_id?: string;
+}
+
 export const api = {
   getHealth: (): Promise<{ ok: boolean; version: string }> => req("/health"),
   getConfig: (): Promise<PersonaeConfig> => req("/config"),
@@ -209,6 +234,12 @@ export const api = {
   // Connectors
   getConnectors: (name: string): Promise<Connector[]> =>
     req(`/avatars/${encodeURIComponent(name)}/connectors`),
+
+  // Inbox (scrape-driven, extension-fed)
+  listInboxSnapshots: (name: string): Promise<InboxSnapshot[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/inbox`),
+  listThreadMessages: (name: string, platform: Platform, handle: string): Promise<ThreadMessage[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/inbox/${platform}/${encodeURIComponent(handle)}/messages`),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

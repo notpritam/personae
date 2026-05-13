@@ -83,6 +83,9 @@ if (IS_INBOX_PAGE) {
       onActivity: (activity) => {
         void chrome.runtime.sendMessage({ kind: "new_activity", payload: activity });
       },
+      onSnapshot: (threads) => {
+        void chrome.runtime.sendMessage({ kind: "inbox_snapshot", payload: { threads } });
+      },
     });
   });
 

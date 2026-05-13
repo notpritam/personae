@@ -97,6 +97,33 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     sendResponse({ ok: true });
     return true;
   }
+  if (msg?.kind === "inbox_snapshot") {
+    const payload = msg.payload as {
+      threads: Array<{
+        thread_key: string;
+        sender_name: string;
+        snippet: string;
+        last_activity_ts?: string;
+        avatar_url?: string;
+        unread?: boolean;
+      }>;
+    };
+    client?.send({
+      type: "inbox_snapshot",
+      platform: "instagram",
+      threads: payload.threads.map((t) => ({
+        thread_key: t.thread_key,
+        sender_name: t.sender_name,
+        snippet: t.snippet,
+        last_activity_ts: t.last_activity_ts ?? new Date().toISOString(),
+        ...(t.avatar_url !== undefined ? { avatar_url: t.avatar_url } : {}),
+        ...(t.unread !== undefined ? { unread: t.unread } : {}),
+      })),
+    });
+    log.info("background: forwarded inbox_snapshot", { count: payload.threads.length });
+    sendResponse({ ok: true });
+    return true;
+  }
   if (msg?.kind === "is_worker_tab") {
     const senderId = _sender.tab?.id;
     sendResponse({ worker: typeof senderId === "number" ? isWorkerTab(senderId) : false });

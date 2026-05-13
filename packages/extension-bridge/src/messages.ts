@@ -45,6 +45,21 @@ const SendResult = z.object({
   error: z.string().optional(),
 });
 
+const InboxThreadEntry = z.object({
+  thread_key: z.string(),
+  sender_name: z.string(),
+  snippet: z.string(),
+  last_activity_ts: z.string(),
+  avatar_url: z.string().optional(),
+  unread: z.boolean().optional(),
+});
+
+const InboxSnapshot = z.object({
+  type: z.literal("inbox_snapshot"),
+  platform: Platform,
+  threads: z.array(InboxThreadEntry),
+});
+
 export const WsMessageSchema = z.discriminatedUnion("type", [
   Hello,
   Welcome,
@@ -53,12 +68,15 @@ export const WsMessageSchema = z.discriminatedUnion("type", [
   InboundDM,
   OutboundReply,
   SendResult,
+  InboxSnapshot,
 ]);
 
 export type WsMessage = z.infer<typeof WsMessageSchema>;
 export type InboundDmMsg = z.infer<typeof InboundDM>;
 export type OutboundReplyMsg = z.infer<typeof OutboundReply>;
 export type SendResultMsg = z.infer<typeof SendResult>;
+export type InboxSnapshotMsg = z.infer<typeof InboxSnapshot>;
+export type InboxThreadEntry = z.infer<typeof InboxThreadEntry>;
 
 export function parseMessage(value: unknown): z.SafeParseReturnType<unknown, WsMessage> {
   return WsMessageSchema.safeParse(value);
