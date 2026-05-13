@@ -2,7 +2,7 @@
 // GET /extension/secret + POST /extension/rotate behaviour.
 
 import { describe, it, expect, beforeEach } from "vitest";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -28,6 +28,7 @@ describe("GET /extension/secret", () => {
     expect(s1).toMatch(/^[0-9a-f]{64}$/);
     expect(existsSync(extensionSecretPath())).toBe(true);
     expect(readFileSync(extensionSecretPath(), "utf8").trim()).toBe(s1);
+    expect(statSync(extensionSecretPath()).mode & 0o777).toBe(0o600);
 
     const r2 = await app.request("/extension/secret");
     const { secret: s2 } = (await r2.json()) as { secret: string };

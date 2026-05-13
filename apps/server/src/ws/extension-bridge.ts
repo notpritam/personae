@@ -86,6 +86,10 @@ export class ExtensionBridge {
       case "welcome":
       case "outbound_reply":
         return;
+      default: {
+        const _exhaustive: never = msg;
+        return _exhaustive;
+      }
     }
   }
 
@@ -102,7 +106,7 @@ export class ExtensionBridge {
   }
 
   private sendTyped(payload: WsMessage): void {
-    if (!this.socket) return;
+    if (!this.socket || this.socket.readyState !== 1) return;
     const env = signEnvelope({ seq: ++this.seq, payload }, this.opts.secret);
     this.socket.send(JSON.stringify(env));
   }
