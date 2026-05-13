@@ -1,0 +1,170 @@
+// apps/server/src/routes/posts-list.ts
+// Read-only listing of Instagram posts scraped by the comments-monitor.
+// Reads from the SQLite post_index for speed; falls back to the filesystem
+// listPosts() helper if the DB index is missing (cold start before reindex).
+//
+// Distinct from routes/posts.ts which manages the avatar's OUTBOUND post
+// drafts. The comments-pipeline equivalent of /fans for our own posts.
+
+import { Hono } from "hono";
+import {
+  getIdentityDb,
+  listPosts,
+  readPostContext,
+  readPostMetadata,
+  writePostContext,
+} from "@personae/persona";
+
+export const postsList = new Hono<{ Variables: { avatarName: string } }>();
+
+interface PostRow {
+  post_id: string;
+  platform: string;
+  post_url: string | null;
+  media_url: string | null;
+  thumbnail_url: string | null;
+  media_type: string | null;
+  caption: string;
+  posted_at_iso: string | null;
+  posted_at_utime: number | null;
+  likes_count: number;
+  comments_count: number;
+  replied_count: number;
+  dismissed_count: number;
+  pending_count: number;
+  has_operator_context: boolean;
+  is_sponsored: boolean;
+  sponsor_brand: string | null;
+  archived: boolean;
+  first_scraped_at: string;
+  last_scraped_at: string;
+}
+
+interface PostIndexRow {
+  post_id: string;
+  platform: string;
+  post_url: string | null;
+  media_url: string | null;
+  thumbnail_url: string | null;
+  media_type: string | null;
+  caption: string | null;
+  posted_at_iso: string | null;
+  posted_at_utime: number | null;
+  likes_count: number | null;
+  comments_count: number | null;
+  replied_count: number;
+  dismissed_count: number;
+  pending_count: number;
+  has_operator_context: number;
+  is_sponsored: number;
+  sponsor_brand: string | null;
+  archived: number;
+  first_scraped_at: string;
+  last_scraped_at: string;
+}
+
+function dbRowToPost(row: PostIndexRow): PostRow {
+  return {
+    post_id: row.post_id,
+    platform: row.platform,
+    post_url: row.post_url,
+    media_url: row.media_url,
+    thumbnail_url: row.thumbnail_url,
+    media_type: row.media_type,
+    caption: row.caption ?? "",
+    posted_at_iso: row.posted_at_iso,
+    posted_at_utime: row.posted_at_utime,
+    likes_count: row.likes_count ?? 0,
+    comments_count: row.comments_count ?? 0,
+    replied_count: row.replied_count,
+    dismissed_count: row.dismissed_count,
+    pending_count: row.pending_count,
+    has_operator_context: row.has_operator_context === 1,
+    is_sponsored: row.is_sponsored === 1,
+    sponsor_brand: row.sponsor_brand,
+    archived: row.archived === 1,
+    first_scraped_at: row.first_scraped_at,
+    last_scraped_at: row.last_scraped_at,
+  };
+}
+
+postsList.get("/", async (c) => {
+  const name = c.get("avatarName");
+  const db = getIdentityDb();
+  if (db) {
+    const rows = db
+      .prepare(
+        `SELECT * FROM post_index
+         WHERE avatar_id = ? AND archived = 0
+         ORDER BY COALESCE(posted_at_utime, 0) DESC, last_scraped_at DESC`,
+      )
+      .all(name) as PostIndexRow[];
+    return c.json(rows.map(dbRowToPost));
+  }
+  // Fallback: read from filesystem. Slower but works if the DB index is gone.
+  const fs = await listPosts(name, "instagram");
+  return c.json(
+    fs.map((meta) => ({
+      post_id: meta.post_id,
+      platform: meta.platform,
+      post_url: meta.post_url,
+      media_url: meta.media_url,
+      thumbnail_url: meta.thumbnail_url,
+      media_type: meta.media_type,
+      caption: meta.caption,
+      posted_at_iso: meta.posted_at_iso,
+      posted_at_utime: meta.posted_at_utime,
+      likes_count: meta.likes_count,
+      comments_count: meta.comments_count,
+      replied_count: 0,
+      dismissed_count: 0,
+      pending_count: 0,
+      has_operator_context: false,
+      is_sponsored: false,
+      sponsor_brand: null,
+      archived: false,
+      first_scraped_at: meta.first_scraped_at,
+      last_scraped_at: meta.last_scraped_at,
+    })),
+  );
+});
+
+postsList.get("/:post_id", async (c) => {
+  const name = c.get("avatarName");
+  const postId = decodeURIComponent(c.req.param("post_id"));
+  const meta = await readPostMetadata(name, "instagram", postId);
+  if (!meta) return c.json({ error: "not_found" }, 404);
+  const context = await readPostContext(name, "instagram", postId);
+  return c.json({ meta, context });
+});
+
+postsList.put("/:post_id/context", async (c) => {
+  const name = c.get("avatarName");
+  const postId = decodeURIComponent(c.req.param("post_id"));
+  const body = (await c.req.json()) as { body?: unknown };
+  if (typeof body.body !== "string") return c.json({ error: "body must be a string" }, 400);
+  await writePostContext(name, "instagram", postId, body.body);
+  const db = getIdentityDb();
+  if (db) {
+    db.prepare("UPDATE post_index SET has_operator_context = ? WHERE post_id = ?").run(
+      body.body.trim().length > 0 ? 1 : 0,
+      postId,
+    );
+  }
+  return c.json({ ok: true });
+});
+
+// Time-series stats for engagement charts (P6+). Returns the post_stats_history
+// rows for one post, oldest first.
+postsList.get("/:post_id/stats", async (c) => {
+  const postId = decodeURIComponent(c.req.param("post_id"));
+  const db = getIdentityDb();
+  if (!db) return c.json([]);
+  const rows = db
+    .prepare(
+      `SELECT scraped_at, likes_count, comments_count FROM post_stats_history
+       WHERE post_id = ? ORDER BY scraped_at ASC`,
+    )
+    .all(postId);
+  return c.json(rows);
+});

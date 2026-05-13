@@ -7,6 +7,7 @@ import { startInboxListScraper, type InboxListScraperHandle } from "./inbox-list
 import { startThreadScraper, type ThreadScraperHandle } from "./thread-scraper.js";
 import { installChatValidator } from "./chat-validator.js";
 import { installDmSender } from "./dm-sender.js";
+import { startCommentsMonitor } from "./comments-monitor.js";
 import { mountStatusWidget } from "./status-widget.js";
 
 function bootWorker(widget: ReturnType<typeof mountStatusWidget>, sender_name: string): void {
@@ -47,6 +48,17 @@ if (location.pathname.startsWith("/latest/home")) {
   log.info("content: starting home scraper");
   widget.setRole("home", "scraping every 60s");
   startHomeScraper(widget);
+}
+
+// Comments inbox: distinct URL from /latest/inbox/all. Crawls the post list
+// rail every 30min and pushes instagram_posts_snapshot. P1 — no per-post
+// comment scraping yet; that's P2.
+if (
+  location.pathname.startsWith("/latest/inbox/instagram") &&
+  location.pathname.indexOf("/inbox/instagram_direct") === -1
+) {
+  log.info("content: comments inbox loaded", { href: location.href });
+  startCommentsMonitor(widget);
 }
 
 if (location.pathname.startsWith("/latest/inbox/all")) {

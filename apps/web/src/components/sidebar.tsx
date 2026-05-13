@@ -104,6 +104,7 @@ export function Sidebar({
 
         <SectionLabel collapsed={collapsed}>Comms</SectionLabel>
         <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" collapsed={collapsed} />
+        <SidebarNavItem to="/scraped-posts" icon={<PostsIcon />} label="Posts" collapsed={collapsed} />
         <SidebarNavItem
           to="/approvals"
           icon={<CheckIcon />}
@@ -272,6 +273,16 @@ function MemoryIcon(): ReactElement {
       <path d="M6 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2" />
       <path d="M9 8h6" />
       <path d="M9 12h6" />
+    </svg>
+  );
+}
+
+function PostsIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17" cy="7" r="1" fill="currentColor" />
     </svg>
   );
 }

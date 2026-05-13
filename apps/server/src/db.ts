@@ -55,6 +55,44 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   to_version   INTEGER NOT NULL,
   ran_at       TEXT NOT NULL
 );
+
+-- P1 of the comments pipeline: queryable index over Instagram posts.
+-- File source-of-truth lives at avatars/<a>/platforms/instagram/posts/<id>/metadata.json.
+CREATE TABLE IF NOT EXISTS post_index (
+  post_id              TEXT PRIMARY KEY,
+  avatar_id            TEXT NOT NULL,
+  platform             TEXT NOT NULL,
+  post_url             TEXT,
+  media_url            TEXT,
+  thumbnail_url        TEXT,
+  media_type           TEXT,
+  caption              TEXT,
+  posted_at_iso        TEXT,
+  posted_at_utime      INTEGER,
+  first_scraped_at     TEXT NOT NULL,
+  last_scraped_at      TEXT NOT NULL,
+  likes_count          INTEGER DEFAULT 0,
+  comments_count       INTEGER DEFAULT 0,
+  replied_count        INTEGER NOT NULL DEFAULT 0,
+  dismissed_count      INTEGER NOT NULL DEFAULT 0,
+  pending_count        INTEGER NOT NULL DEFAULT 0,
+  has_operator_context INTEGER NOT NULL DEFAULT 0,
+  is_sponsored         INTEGER NOT NULL DEFAULT 0,
+  sponsor_brand        TEXT,
+  archived             INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_post_avatar_posted ON post_index(avatar_id, posted_at_utime DESC);
+CREATE INDEX IF NOT EXISTS idx_post_avatar_scraped ON post_index(avatar_id, last_scraped_at DESC);
+
+-- Time-series of likes/comments counts per scrape pass. Drives engagement
+-- charts on the post detail page (P6+).
+CREATE TABLE IF NOT EXISTS post_stats_history (
+  post_id        TEXT NOT NULL,
+  scraped_at     TEXT NOT NULL,
+  likes_count    INTEGER,
+  comments_count INTEGER,
+  PRIMARY KEY (post_id, scraped_at)
+);
 `;
 
 let _db: ReturnType<typeof drizzle> | null = null;

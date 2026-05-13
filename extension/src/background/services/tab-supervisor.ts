@@ -10,20 +10,29 @@ const HOME_URL =
   "https://business.facebook.com/latest/home?nav_ref=bm_home_redirect&business_id=2345105089329389&asset_id=1073328389201381";
 const INBOX_URL =
   "https://business.facebook.com/latest/inbox/all/?business_id=2345105089329389&asset_id=1073328389201381";
+const COMMENTS_URL =
+  "https://business.facebook.com/latest/inbox/instagram?asset_id=1073328389201381&business_id=2345105089329389";
 
 const HOME_PATH_PREFIX = "/latest/home";
 const INBOX_PATH_PREFIX = "/latest/inbox/all";
+// Careful: /latest/inbox/instagram_direct is the DM channel; we want only
+// the bare comments URL prefix (/latest/inbox/instagram?...) not the
+// _direct subroute.
+const COMMENTS_PATH_PREFIX = "/latest/inbox/instagram";
+const COMMENTS_DIRECT_PATH_PREFIX = "/latest/inbox/instagram_direct";
 const URL_PATTERN_BS = "https://business.facebook.com/latest/*";
 
 let openedThisSession = false;
 
-async function tabExistsAtPrefix(prefix: string): Promise<boolean> {
+async function tabExistsAtPrefix(prefix: string, excludePrefix?: string): Promise<boolean> {
   try {
     const matches = await chrome.tabs.query({ url: URL_PATTERN_BS });
     return matches.some((tab) => {
       if (!tab.url) return false;
       try {
-        return new URL(tab.url).pathname.startsWith(prefix);
+        const path = new URL(tab.url).pathname;
+        if (excludePrefix !== undefined && path.startsWith(excludePrefix)) return false;
+        return path.startsWith(prefix);
       } catch {
         return false;
       }
@@ -34,8 +43,13 @@ async function tabExistsAtPrefix(prefix: string): Promise<boolean> {
   }
 }
 
-async function openOne(label: "home" | "inbox", url: string, prefix: string): Promise<void> {
-  const exists = await tabExistsAtPrefix(prefix);
+async function openOne(
+  label: "home" | "inbox" | "comments",
+  url: string,
+  prefix: string,
+  excludePrefix?: string,
+): Promise<void> {
+  const exists = await tabExistsAtPrefix(prefix, excludePrefix);
   if (exists) {
     log.info("tab-supervisor: tab already open, skipping", { label });
     return;
@@ -54,9 +68,10 @@ export async function openBusinessSuiteTabs(): Promise<void> {
     return;
   }
   openedThisSession = true;
-  log.info("tab-supervisor: opening home + inbox tabs");
+  log.info("tab-supervisor: opening home + inbox + comments tabs");
   await openOne("home", HOME_URL, HOME_PATH_PREFIX);
   await openOne("inbox", INBOX_URL, INBOX_PATH_PREFIX);
+  await openOne("comments", COMMENTS_URL, COMMENTS_PATH_PREFIX, COMMENTS_DIRECT_PATH_PREFIX);
 }
 
 export function resetOpenedFlag(): void {

@@ -29,6 +29,7 @@ import type { ConnState } from "./ws-client.js";
 import type {
   HomeSnapshotMsg,
   InboxListSnapshotMsg,
+  InstagramPostsSnapshotMsg,
   OutboundReplyMsg,
   RefreshRequestMsg,
   SendResultMsg,
@@ -197,6 +198,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       log.info("background: forwarded home_snapshot");
     } else {
       log.warn("background: home_snapshot dropped — no WS client");
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "instagram_posts_snapshot") {
+    if (client) {
+      const payload = (msg.payload ?? {}) as Record<string, unknown>;
+      client.send({ type: "instagram_posts_snapshot", ...payload } as InstagramPostsSnapshotMsg);
+      log.info("background: forwarded instagram_posts_snapshot", {
+        count: Array.isArray(payload.posts) ? (payload.posts as unknown[]).length : 0,
+      });
+    } else {
+      log.warn("background: instagram_posts_snapshot dropped — no WS client");
     }
     sendResponse({ ok: true });
     return true;

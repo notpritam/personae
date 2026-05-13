@@ -247,6 +247,47 @@ export interface PendingRule {
   rule_text: string;
 }
 
+export interface ScrapedPostMeta {
+  schema_version: 1;
+  post_id: string;
+  platform: string;
+  post_url: string | null;
+  media_url: string | null;
+  thumbnail_url: string | null;
+  media_type: string;
+  caption: string;
+  likes_count: number;
+  comments_count: number;
+  posted_at_text: string;
+  posted_at_iso: string | null;
+  posted_at_utime: number | null;
+  first_scraped_at: string;
+  last_scraped_at: string;
+}
+
+export interface ScrapedPostRow {
+  post_id: string;
+  platform: string;
+  post_url: string | null;
+  media_url: string | null;
+  thumbnail_url: string | null;
+  media_type: string | null;
+  caption: string;
+  posted_at_iso: string | null;
+  posted_at_utime: number | null;
+  likes_count: number;
+  comments_count: number;
+  replied_count: number;
+  dismissed_count: number;
+  pending_count: number;
+  has_operator_context: boolean;
+  is_sponsored: boolean;
+  sponsor_brand: string | null;
+  archived: boolean;
+  first_scraped_at: string;
+  last_scraped_at: string;
+}
+
 export interface ApprovalRow {
   id: string;
   kind: "dm_reply";
@@ -618,7 +659,23 @@ export const api = {
       body: JSON.stringify({ handle, text }),
     }),
 
-  // Posts
+  // Scraped IG posts (comments pipeline, P1)
+  listScrapedPosts: (name: string): Promise<ScrapedPostRow[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts`),
+  getScrapedPost: (name: string, postId: string): Promise<{ meta: ScrapedPostMeta; context: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}`),
+  putScrapedPostContext: (name: string, postId: string, body: string): Promise<{ ok: true }> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/context`, {
+      method: "PUT",
+      body: JSON.stringify({ body }),
+    }),
+  getScrapedPostStats: (
+    name: string,
+    postId: string,
+  ): Promise<Array<{ scraped_at: string; likes_count: number | null; comments_count: number | null }>> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/stats`),
+
+  // Posts (operator-authored drafts — separate concept from scraped posts)
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
   listAllPosts: (status?: PostStatus): Promise<PostDraft[]> =>
     req(status === undefined ? "/posts" : `/posts?status=${encodeURIComponent(status)}`),

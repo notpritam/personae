@@ -150,6 +150,31 @@ export function platformStatePath(avatarName: string, platform: string, handle: 
   return join(platformHandleDir(avatarName, platform, handle), "state.json");
 }
 
+export function platformPostsDir(avatarName: string, platform: string): string {
+  return join(platformsDir(avatarName), platform, "_posts");
+}
+
+export function postDir(avatarName: string, platform: string, postId: string): string {
+  // postId is base32-hashed and already filesystem-safe.
+  return join(platformPostsDir(avatarName, platform), postId);
+}
+
+export function postMetadataPath(avatarName: string, platform: string, postId: string): string {
+  return join(postDir(avatarName, platform, postId), "metadata.json");
+}
+
+export function postContextPath(avatarName: string, platform: string, postId: string): string {
+  return join(postDir(avatarName, platform, postId), "context.md");
+}
+
+export function postCommentsPath(avatarName: string, platform: string, postId: string): string {
+  return join(postDir(avatarName, platform, postId), "comments.jsonl");
+}
+
+export function postStatePath(avatarName: string, platform: string, postId: string): string {
+  return join(postDir(avatarName, platform, postId), "state.json");
+}
+
 export function mergedArchiveDir(avatarName: string, mergeStamp: string): string {
   return join(peopleDir(avatarName), "_merged", mergeStamp);
 }

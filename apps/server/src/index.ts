@@ -23,6 +23,7 @@ import { home as homeRoute } from "./routes/home.js";
 import { playground as playgroundRoute } from "./routes/playground.js";
 import { rules as rulesRoute } from "./routes/rules.js";
 import { makeApprovalsRoute } from "./routes/approvals.js";
+import { postsList as postsListRoute } from "./routes/posts-list.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
 import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
@@ -34,9 +35,11 @@ import {
   createPerson,
   enqueueApproval,
   extensionSecretPath,
+  getIdentityDb,
   hasPendingForHandle,
   readProfile,
   resolveIdentity,
+  upsertPost,
   upsertProfile,
   writeHomeSnapshot,
   writeInboxList,
@@ -261,6 +264,85 @@ async function main(): Promise<void> {
           }
         })();
       },
+      onInstagramPosts: (m) => {
+        // P1: persist each post as metadata.json + mirror into post_index +
+        // append a row to post_stats_history. No comment scraping yet.
+        void (async () => {
+          const db = getIdentityDb();
+          const platform = "instagram";
+          for (const entry of m.posts) {
+            try {
+              const { meta, created } = await upsertPost(paired, {
+                platform,
+                caption: entry.caption,
+                likes_count: entry.likes_count ?? 0,
+                comments_count: entry.comments_count ?? 0,
+                posted_at_text: entry.posted_at_text ?? entry.last_activity_text ?? "",
+                ...(entry.posted_at_utime !== undefined ? { posted_at_utime: entry.posted_at_utime } : {}),
+                ...(entry.thumbnail_url !== undefined ? { thumbnail_url: entry.thumbnail_url } : {}),
+                ...(entry.post_url !== undefined ? { post_url: entry.post_url } : {}),
+                ...(entry.media_url !== undefined ? { media_url: entry.media_url } : {}),
+                ...(entry.media_type !== undefined ? { media_type: entry.media_type } : {}),
+              });
+
+              if (db) {
+                const postedIso =
+                  meta.posted_at_iso ??
+                  (meta.posted_at_utime !== null
+                    ? new Date(meta.posted_at_utime * 1000).toISOString()
+                    : null);
+                db.prepare(
+                  `INSERT INTO post_index
+                     (post_id, avatar_id, platform, post_url, media_url, thumbnail_url,
+                      media_type, caption, posted_at_iso, posted_at_utime,
+                      first_scraped_at, last_scraped_at, likes_count, comments_count)
+                   VALUES (@post_id, @avatar_id, @platform, @post_url, @media_url, @thumbnail_url,
+                     @media_type, @caption, @posted_at_iso, @posted_at_utime,
+                     @first_scraped_at, @last_scraped_at, @likes_count, @comments_count)
+                   ON CONFLICT(post_id) DO UPDATE SET
+                     post_url       = excluded.post_url,
+                     media_url      = excluded.media_url,
+                     thumbnail_url  = excluded.thumbnail_url,
+                     media_type     = excluded.media_type,
+                     caption        = excluded.caption,
+                     posted_at_iso  = excluded.posted_at_iso,
+                     posted_at_utime= excluded.posted_at_utime,
+                     last_scraped_at= excluded.last_scraped_at,
+                     likes_count    = excluded.likes_count,
+                     comments_count = excluded.comments_count`,
+                ).run({
+                  post_id: meta.post_id,
+                  avatar_id: paired,
+                  platform,
+                  post_url: meta.post_url,
+                  media_url: meta.media_url,
+                  thumbnail_url: meta.thumbnail_url,
+                  media_type: meta.media_type,
+                  caption: meta.caption,
+                  posted_at_iso: postedIso,
+                  posted_at_utime: meta.posted_at_utime,
+                  first_scraped_at: meta.first_scraped_at,
+                  last_scraped_at: meta.last_scraped_at,
+                  likes_count: meta.likes_count,
+                  comments_count: meta.comments_count,
+                });
+                db.prepare(
+                  `INSERT OR REPLACE INTO post_stats_history
+                     (post_id, scraped_at, likes_count, comments_count)
+                   VALUES (?, ?, ?, ?)`,
+                ).run(meta.post_id, meta.last_scraped_at, meta.likes_count, meta.comments_count);
+              }
+              if (created)
+                info("posts.created", { post_id: meta.post_id, caption: meta.caption.slice(0, 40) });
+            } catch (err) {
+              warn("posts.upsert_failed", {
+                err: String(err instanceof Error ? err.message : err),
+                caption: entry.caption.slice(0, 40),
+              });
+            }
+          }
+        })();
+      },
     });
     const liveBridge = bridge;
     app.get(
@@ -314,6 +396,7 @@ async function main(): Promise<void> {
   perAvatar.route("/:name/state", state);
   perAvatar.route("/:name/assets", assets);
   perAvatar.route("/:name/posts", avatarPosts);
+  perAvatar.route("/:name/scraped-posts", postsListRoute);
   perAvatar.route("/:name/inbox", inboxRoute);
   perAvatar.route("/:name/home", homeRoute);
   perAvatar.route("/:name/fans", fansRoute);

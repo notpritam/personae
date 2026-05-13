@@ -140,6 +140,35 @@ const RefreshRequest = z.object({
   thread_key: z.string().optional(),
 });
 
+// Comments pipeline P1: post-list snapshot scraped from the IG comments
+// inbox (business.facebook.com/latest/inbox/instagram). One row per post
+// the crawler can see in the left rail. NO comments scraped here yet —
+// that lands in P2 with a per-post worker tab.
+const InstagramPostListEntry = z.object({
+  /** Best-effort caption/title (e.g. "Instagram video" or actual caption). */
+  caption: z.string(),
+  /** Snippet from the BS row, e.g. "kym carruthers, Torkel Willy Greiner and 29 others commented". */
+  commenter_preview: z.string().optional(),
+  /** Unix seconds for the most recent activity timestamp (data-utime). */
+  last_activity_utime: z.number().optional(),
+  last_activity_text: z.string().optional(),
+  thumbnail_url: z.string().optional(),
+  /** Optional — only present when we can also resolve the post detail. */
+  post_url: z.string().optional(),
+  media_url: z.string().optional(),
+  media_type: z.enum(["reel", "photo", "carousel", "video", "unknown"]).optional(),
+  likes_count: z.number().optional(),
+  comments_count: z.number().optional(),
+  posted_at_text: z.string().optional(),
+  posted_at_utime: z.number().optional(),
+});
+
+const InstagramPostsSnapshot = z.object({
+  type: z.literal("instagram_posts_snapshot"),
+  scraped_at: z.string(),
+  posts: z.array(InstagramPostListEntry),
+});
+
 export const WsMessageSchema = z.discriminatedUnion("type", [
   Hello,
   Welcome,
@@ -153,10 +182,13 @@ export const WsMessageSchema = z.discriminatedUnion("type", [
   ThreadMessages,
   HomeSnapshot,
   RefreshRequest,
+  InstagramPostsSnapshot,
 ]);
 
 export type WsMessage = z.infer<typeof WsMessageSchema>;
 export type InboundDmMsg = z.infer<typeof InboundDM>;
+export type InstagramPostsSnapshotMsg = z.infer<typeof InstagramPostsSnapshot>;
+export type InstagramPostListEntryMsg = z.infer<typeof InstagramPostListEntry>;
 export type OutboundReplyMsg = z.infer<typeof OutboundReply>;
 export type SendResultMsg = z.infer<typeof SendResult>;
 export type InboxSnapshotMsg = z.infer<typeof InboxSnapshot>;
