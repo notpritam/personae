@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import {
+  getIdentityDb,
   identitiesOf,
   personaPath,
   personFactsPath,
@@ -118,6 +119,42 @@ export async function buildReplyPrompt(opts: BuildReplyPromptOpts): Promise<stri
     displayName = profile?.display_name ?? "the recipient";
 
     const controlsBlock = renderFanControlsForPrompt(controls);
+    // Recent public comments this person has left on our posts — gives the
+    // AI context on what they've ALREADY said in the open, so replies can
+    // call back to it without being repetitive. Capped at last 10.
+    let publicCommentsBlock = "";
+    const db = getIdentityDb();
+    if (db) {
+      try {
+        const rows = db
+          .prepare(
+            `SELECT c.text_preview, c.utime, p.caption
+             FROM comment_index c
+             LEFT JOIN post_index p ON p.post_id = c.post_id
+             WHERE c.person_id = ?
+             ORDER BY c.utime DESC
+             LIMIT 10`,
+          )
+          .all(opts.personId) as Array<{
+          text_preview: string | null;
+          utime: number;
+          caption: string | null;
+        }>;
+        if (rows.length > 0) {
+          publicCommentsBlock = rows
+            .reverse()
+            .map((r) => {
+              const when = new Date(r.utime * 1000).toISOString().slice(0, 10);
+              const capHint = r.caption ? ` (on: ${r.caption.slice(0, 40)})` : "";
+              return `${when}${capHint}: "${(r.text_preview ?? "").trim()}"`;
+            })
+            .join("\n");
+        }
+      } catch {
+        // non-fatal — skip the section if the DB call fails.
+      }
+    }
+
     fanBlock = [
       `# About ${displayName}`,
       context.trim() || "(no AI context summary yet)",
@@ -127,6 +164,9 @@ export async function buildReplyPrompt(opts: BuildReplyPromptOpts): Promise<stri
       "",
       "# Operator notes about them",
       notes.trim() || "(none)",
+      "",
+      `# Public comments ${displayName} has left on your posts`,
+      publicCommentsBlock || "(none scraped)",
       "",
       `# Learned rules specific to ${displayName}`,
       learned.trim() || "(none — first time replying or no operator picks logged yet)",

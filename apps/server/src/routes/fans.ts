@@ -24,6 +24,7 @@ import { join } from "node:path";
 import {
   avatarDir,
   defaultFanControls,
+  getIdentityDb,
   identitiesOf,
   personBoundariesPath,
   personDislikesPath,
@@ -70,6 +71,12 @@ async function buildEntry(avatarName: string, personIdRaw: string): Promise<FanL
 
 fans.get("/", async (c) => {
   const name = c.get("avatarName");
+  // ?include=all surfaces comment-only commenters too. Default behaviour
+  // hides them — fans are people we've actually DMed back-and-forth.
+  // Commenters still have person records (so we can ATTRIBUTE comments
+  // and use them as reply grounding), but they don't clutter the inbox
+  // until they DM us.
+  const includeAll = c.req.query("include") === "all";
   const peopleRoot = join(avatarDir(name), "people");
   if (!existsSync(peopleRoot)) return c.json([]);
   const dirents = await readdir(peopleRoot, { withFileTypes: true });
@@ -78,7 +85,9 @@ fans.get("/", async (c) => {
     if (!d.isDirectory()) continue;
     if (!d.name.startsWith("prs_")) continue;
     const entry = await buildEntry(name, d.name);
-    if (entry) out.push(entry);
+    if (entry === null) continue;
+    if (!includeAll && entry.profile.msg_count === 0) continue;
+    out.push(entry);
   }
   out.sort((a, b) => (b.profile.last_seen_ts ?? "").localeCompare(a.profile.last_seen_ts ?? ""));
   return c.json(out);
@@ -90,6 +99,28 @@ fans.get("/:person_id", async (c) => {
   const entry = await buildEntry(name, personIdRaw);
   if (!entry) return c.json({ error: "not_found" }, 404);
   return c.json(entry);
+});
+
+// Comments this person has left across every scraped post. Used by the
+// fan-detail UI for context and by the reply prompt builder to ground a
+// response on what they've already said publicly.
+fans.get("/:person_id/comments", async (c) => {
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const db = getIdentityDb();
+  if (!db) return c.json([]);
+  const rows = db
+    .prepare(
+      `SELECT c.comment_id, c.post_id, c.commenter_handle, c.utime, c.text_preview,
+              c.likes_count, c.status, c.first_seen_at, c.last_seen_at,
+              p.caption AS post_caption, p.media_type AS post_media_type
+       FROM comment_index c
+       LEFT JOIN post_index p ON p.post_id = c.post_id
+       WHERE c.person_id = ?
+       ORDER BY c.utime DESC
+       LIMIT 100`,
+    )
+    .all(personIdRaw);
+  return c.json(rows);
 });
 
 fans.get("/:person_id/notes", async (c) => {

@@ -136,10 +136,10 @@ const HomeSnapshot = z.object({
 
 const RefreshRequest = z.object({
   type: z.literal("refresh_request"),
-  scope: z.enum(["all", "thread", "deep_thread", "post", "deep_post"]),
+  scope: z.enum(["all", "thread", "deep_thread", "post", "deep_post", "comments_inbox"]),
   /** For scope=thread/deep_thread, this is the DM thread_key (sender name).
    *  For scope=post/deep_post, this is Meta's selected_item_id for the post
-   *  the operator wants re-scraped. */
+   *  the operator wants re-scraped. Unset for scope=comments_inbox. */
   thread_key: z.string().optional(),
 });
 
@@ -194,6 +194,7 @@ const InstagramPostDetailSnapshot = z.object({
   /** Caption from the post-detail view. May be longer than the row preview. */
   caption: z.string(),
   media_url: z.string().optional(),
+  thumbnail_url: z.string().optional(),
   media_type: z.enum(["reel", "photo", "carousel", "video", "unknown"]).optional(),
   likes_count: z.number().optional(),
   comments_count: z.number().optional(),

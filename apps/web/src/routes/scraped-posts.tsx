@@ -10,13 +10,14 @@ import { useAppShell } from "../components/app-shell.js";
 import { api, type ScrapedPostRow } from "../lib/api.js";
 import { cn } from "../lib/cn.js";
 
-type FilterKey = "all" | "has_pending" | "unreplied" | "sponsored";
+type FilterKey = "all" | "has_pending" | "unreplied" | "sponsored" | "archived";
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "all", label: "All" },
   { key: "has_pending", label: "Has pending" },
   { key: "unreplied", label: "Unreplied" },
   { key: "sponsored", label: "Sponsored" },
+  { key: "archived", label: "Archived" },
 ];
 
 function relativeTime(iso: string | null | undefined, utime?: number | null): string {
@@ -47,6 +48,8 @@ export function ScrapedPosts(): ReactElement {
   const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshErr, setRefreshErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (selectedAvatar === null) {
@@ -81,6 +84,13 @@ export function ScrapedPosts(): ReactElement {
     const q = search.trim().toLowerCase();
     return posts
       .filter((p) => {
+        // Archived posts are hidden from "all" — operator visits the Archived
+        // chip explicitly. /scraped-posts API filters archived=0 by default,
+        // so the Archived chip needs to fetch separately (TODO when archived
+        // count grows enough to matter). For now, client-side filter only
+        // surfaces active posts.
+        if (filter === "archived") return p.archived;
+        if (p.archived) return false;
         if (filter === "has_pending" && p.pending_count === 0) return false;
         if (filter === "unreplied" && p.replied_count > 0) return false;
         if (filter === "sponsored" && !p.is_sponsored) return false;
@@ -107,13 +117,42 @@ export function ScrapedPosts(): ReactElement {
               context.
             </p>
           </div>
-          <input
-            type="search"
-            placeholder="Search captions…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="border border-gray-300 rounded px-3 py-1.5 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (selectedAvatar === null || refreshing) return;
+                setRefreshing(true);
+                setRefreshErr(null);
+                try {
+                  await api.refreshAllScrapedPosts(selectedAvatar);
+                } catch (e) {
+                  setRefreshErr(e instanceof Error ? e.message : String(e));
+                } finally {
+                  setTimeout(() => setRefreshing(false), 3_000);
+                }
+              }}
+              disabled={refreshing}
+              className="text-xs px-3 py-1.5 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50 inline-flex items-center gap-1.5"
+              title="Trigger the comments-inbox tab to re-scrape immediately"
+            >
+              {refreshing && (
+                <span
+                  aria-hidden
+                  className="inline-block w-3 h-3 rounded-full border-2 border-gray-300 border-t-gray-600 animate-spin"
+                />
+              )}
+              <span>{refreshing ? "Refreshing…" : "Refresh inbox"}</span>
+            </button>
+            {refreshErr !== null && <span className="text-[11px] text-red-500">{refreshErr}</span>}
+            <input
+              type="search"
+              placeholder="Search captions…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="border border-gray-300 rounded px-3 py-1.5 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
         </div>
         <div className="max-w-6xl mx-auto flex gap-2 mt-3">
           {FILTERS.map((f) => (
@@ -159,10 +198,14 @@ export function ScrapedPosts(): ReactElement {
 function PostCard({ post }: { post: ScrapedPostRow }): ReactElement {
   return (
     <Link
-      to={`/scraped-posts/${encodeURIComponent(post.post_id)}`}
+      to={`/posts/${encodeURIComponent(post.post_id)}`}
       className="bg-white border border-gray-200 rounded-lg overflow-hidden hover:shadow-md hover:border-gray-300 transition-shadow flex flex-col"
     >
       <div className="aspect-square bg-gray-100 relative overflow-hidden">
+        {/* Prefer the static thumbnail captured during the click loop. If
+            it's missing, fall back to the media URL — works directly for
+            photo posts (JPG), and for video posts we render a muted <video>
+            so the card has something visible. */}
         {post.thumbnail_url !== null ? (
           <img
             src={post.thumbnail_url}
@@ -170,6 +213,22 @@ function PostCard({ post }: { post: ScrapedPostRow }): ReactElement {
             className="absolute inset-0 w-full h-full object-cover"
             referrerPolicy="no-referrer"
             loading="lazy"
+          />
+        ) : post.media_url !== null && (post.media_type === "photo" || post.media_type === "carousel") ? (
+          <img
+            src={post.media_url}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover"
+            referrerPolicy="no-referrer"
+            loading="lazy"
+          />
+        ) : post.media_url !== null ? (
+          <video
+            src={post.media_url}
+            muted
+            playsInline
+            preload="metadata"
+            className="absolute inset-0 w-full h-full object-cover"
           />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center text-gray-400 text-xs">

@@ -104,7 +104,7 @@ export function Sidebar({
 
         <SectionLabel collapsed={collapsed}>Comms</SectionLabel>
         <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" collapsed={collapsed} />
-        <SidebarNavItem to="/scraped-posts" icon={<PostsIcon />} label="Posts" collapsed={collapsed} />
+        <SidebarNavItem to="/posts" icon={<PostsIcon />} label="Posts" collapsed={collapsed} />
         <SidebarNavItem
           to="/approvals"
           icon={<CheckIcon />}

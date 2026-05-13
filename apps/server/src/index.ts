@@ -291,6 +291,7 @@ async function main(): Promise<void> {
               posted_at_text: m.posted_at_text ?? "",
               ...(m.posted_at_utime !== undefined ? { posted_at_utime: m.posted_at_utime } : {}),
               ...(m.media_url !== undefined ? { media_url: m.media_url } : {}),
+              ...(m.thumbnail_url !== undefined ? { thumbnail_url: m.thumbnail_url } : {}),
               ...(m.media_type !== undefined ? { media_type: m.media_type } : {}),
             });
 

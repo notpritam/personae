@@ -84,6 +84,20 @@ async function dispatchRefresh(msg: RefreshRequestMsg): Promise<void> {
     else log.warn("background: no worker tab for deep_rescrape", { thread_key: msg.thread_key });
     return;
   }
+  if (msg.scope === "comments_inbox") {
+    const tabId = await findCommentsMonitorTabId();
+    if (tabId === null) {
+      log.warn("background: no comments-monitor tab for comments_inbox refresh");
+      return;
+    }
+    try {
+      await chrome.tabs.sendMessage(tabId, { kind: "refresh_comments_inbox" });
+      log.info("background: dispatched refresh_comments_inbox", { tabId });
+    } catch (err) {
+      log.warn("background: refresh_comments_inbox dispatch failed", { err: String(err) });
+    }
+    return;
+  }
   if (msg.scope === "post" || msg.scope === "deep_post") {
     if (msg.thread_key === undefined) {
       log.warn("background: refresh_request scope=post without thread_key");

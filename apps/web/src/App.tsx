@@ -33,8 +33,8 @@ export function App(): ReactElement {
         <Route path="/memory" element={<Memory />} />
         <Route path="/family" element={<Family />} />
         <Route path="/inbox" element={<Inbox />} />
-        <Route path="/scraped-posts" element={<ScrapedPosts />} />
-        <Route path="/scraped-posts/:post_id" element={<ScrapedPostDetail />} />
+        <Route path="/posts" element={<ScrapedPosts />} />
+        <Route path="/posts/:post_id" element={<ScrapedPostDetail />} />
         <Route path="/playground" element={<Playground />} />
         <Route path="/rules" element={<Rules />} />
         <Route path="/approvals" element={<Approvals />} />

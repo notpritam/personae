@@ -700,6 +700,16 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/deep-refresh`, {
       method: "POST",
     }),
+  refreshAllScrapedPosts: (name: string): Promise<{ ok: true }> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/refresh-all`, { method: "POST" }),
+  archiveScrapedPost: (name: string, postId: string): Promise<{ ok: true }> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/archive`, {
+      method: "POST",
+    }),
+  unarchiveScrapedPost: (name: string, postId: string): Promise<{ ok: true }> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/unarchive`, {
+      method: "POST",
+    }),
 
   // Posts (operator-authored drafts — separate concept from scraped posts)
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

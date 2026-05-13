@@ -94,10 +94,12 @@ postsList.get("/", async (c) => {
   const name = c.get("avatarName");
   const db = getIdentityDb();
   if (db) {
+    // Return active + archived; the UI filters via the Archived chip. Fine
+    // at small scale; add ?archived=1 query when post counts justify it.
     const rows = db
       .prepare(
         `SELECT * FROM post_index
-         WHERE avatar_id = ? AND archived = 0
+         WHERE avatar_id = ?
          ORDER BY COALESCE(posted_at_utime, 0) DESC, last_scraped_at DESC`,
       )
       .all(name) as PostIndexRow[];
@@ -161,10 +163,37 @@ postsList.put("/:post_id/context", async (c) => {
 // refresh_request to the extension. Wired via the inbox-refresh push deps
 // when mounted (see index.ts).
 export interface PostsRefreshDeps {
-  pushRefresh: (m: { type: "refresh_request"; scope: "post" | "deep_post"; thread_key?: string }) => void;
+  pushRefresh: (m: {
+    type: "refresh_request";
+    scope: "post" | "deep_post" | "comments_inbox";
+    thread_key?: string;
+  }) => void;
 }
 
 export function mountPostsRefresh(routes: typeof postsList, deps: PostsRefreshDeps): void {
+  // Operator-triggered full re-scrape of the comments inbox post list. Just
+  // pings the monitor tab to run its tick now instead of waiting for the
+  // 60s interval. No post_id needed.
+  routes.post("/refresh-all", async (c) => {
+    deps.pushRefresh({ type: "refresh_request", scope: "comments_inbox" });
+    return c.json({ ok: true });
+  });
+
+  routes.post("/:post_id/archive", async (c) => {
+    const postId = decodeURIComponent(c.req.param("post_id"));
+    const db = getIdentityDb();
+    if (!db) return c.json({ error: "no_db" }, 500);
+    db.prepare("UPDATE post_index SET archived = 1 WHERE post_id = ?").run(postId);
+    return c.json({ ok: true });
+  });
+  routes.post("/:post_id/unarchive", async (c) => {
+    const postId = decodeURIComponent(c.req.param("post_id"));
+    const db = getIdentityDb();
+    if (!db) return c.json({ error: "no_db" }, 500);
+    db.prepare("UPDATE post_index SET archived = 0 WHERE post_id = ?").run(postId);
+    return c.json({ ok: true });
+  });
+
   routes.post("/:post_id/refresh", async (c) => {
     const postId = decodeURIComponent(c.req.param("post_id"));
     const db = getIdentityDb();

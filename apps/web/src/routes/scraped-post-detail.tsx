@@ -84,7 +84,7 @@ export function ScrapedPostDetail(): ReactElement {
   if (meta === null)
     return (
       <div className="p-8">
-        <Link to="/scraped-posts" className="text-sm text-blue-600 hover:underline">
+        <Link to="/posts" className="text-sm text-blue-600 hover:underline">
           ← Back to posts
         </Link>
         <div className="text-sm text-red-600 mt-4">Post not found.</div>
@@ -97,7 +97,7 @@ export function ScrapedPostDetail(): ReactElement {
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b border-gray-200 px-8 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
-          <Link to="/scraped-posts" className="text-sm text-gray-600 hover:text-gray-900">
+          <Link to="/posts" className="text-sm text-gray-600 hover:text-gray-900">
             ← Posts
           </Link>
           <div className="flex items-center gap-2">
@@ -108,6 +108,19 @@ export function ScrapedPostDetail(): ReactElement {
             <RefreshButton
               label="Deep validate"
               onClick={() => api.deepRefreshScrapedPost(selectedAvatar, meta.post_id)}
+            />
+            <RefreshButton
+              label="Archive"
+              onClick={async () => {
+                if (
+                  !confirm(
+                    "Hide this post from the active list? Comments stay on disk; toggle 'Archived' filter to find it again.",
+                  )
+                ) {
+                  throw new Error("cancelled");
+                }
+                await api.archiveScrapedPost(selectedAvatar, meta.post_id);
+              }}
             />
             {meta.post_url !== null && (
               <a

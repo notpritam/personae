@@ -142,6 +142,11 @@ async function scrapeAllPostDetails(widget?: StatusWidget): Promise<number> {
         continue;
       }
       prevMetaId = metaId;
+      // Capture the row's thumbnail BEFORE the detail pane swaps. The right
+      // pane shows a <video> with no poster, so the row's <img> in the post
+      // list is our only static-image source for the dashboard grid card.
+      const thumbEl = row.querySelector<HTMLImageElement>(".x1lliihq img.img");
+      const rowThumbnailUrl = thumbEl?.src || undefined;
       // Let the detail view finish hydrating — comment-scraper has its own
       // waitForDetailView guard but BS sometimes mounts the pane skeleton
       // before populating comments, so we settle a beat first.
@@ -153,9 +158,10 @@ async function scrapeAllPostDetails(widget?: StatusWidget): Promise<number> {
         log.warn("comments-monitor: detail scrape returned null", { idx: i, meta_post_id: metaId });
         continue;
       }
+      const enriched = rowThumbnailUrl !== undefined ? { ...detail, thumbnail_url: rowThumbnailUrl } : detail;
       widget?.recordActivity("post_detail", `${detail.comments.length}c · ${detail.caption.slice(0, 30)}`);
       try {
-        await chrome.runtime.sendMessage({ kind: "instagram_post_detail_snapshot", payload: detail });
+        await chrome.runtime.sendMessage({ kind: "instagram_post_detail_snapshot", payload: enriched });
       } catch (e) {
         log.warn("comments-monitor: detail push failed", e);
       }

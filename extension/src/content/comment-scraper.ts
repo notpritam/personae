@@ -28,6 +28,7 @@ export interface ScrapedPostDetail {
   meta_post_id: string;
   caption: string;
   media_url?: string;
+  thumbnail_url?: string;
   media_type?: "reel" | "photo" | "carousel" | "video" | "unknown";
   likes_count?: number;
   comments_count?: number;
