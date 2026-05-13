@@ -6,12 +6,14 @@ import { startHomeScraper } from "./home-scraper.js";
 import { startInboxListScraper, type InboxListScraperHandle } from "./inbox-list-scraper.js";
 import { startThreadScraper, type ThreadScraperHandle } from "./thread-scraper.js";
 import { installChatValidator } from "./chat-validator.js";
+import { installDmSender } from "./dm-sender.js";
 import { mountStatusWidget } from "./status-widget.js";
 
 function bootWorker(widget: ReturnType<typeof mountStatusWidget>, sender_name: string): void {
   widget.setRole("worker", sender_name);
   const handle: ThreadScraperHandle = startThreadScraper(widget);
   installChatValidator();
+  installDmSender();
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.kind !== "refresh_now") return false;
     log.info("content: refresh_now received — triggering immediate tick");

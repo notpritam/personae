@@ -29,7 +29,9 @@ import type { ConnState } from "./ws-client.js";
 import type {
   HomeSnapshotMsg,
   InboxListSnapshotMsg,
+  OutboundReplyMsg,
   RefreshRequestMsg,
+  SendResultMsg,
   ThreadMessagesMsg,
 } from "@personae/extension-bridge";
 
@@ -111,9 +113,73 @@ async function boot(): Promise<void> {
       log.info("background: refresh_request", { scope: m.scope, thread_key: m.thread_key });
       void dispatchRefresh(m);
     }
+    if (m.type === "outbound_reply") {
+      log.info("background: outbound_reply", {
+        sender_handle: m.sender_handle,
+        text_preview: m.text.slice(0, 40),
+      });
+      void dispatchOutboundReply(m);
+    }
   });
   client.start();
   log.info("background: ws client started");
+}
+
+async function dispatchOutboundReply(m: OutboundReplyMsg): Promise<void> {
+  // Ensure a worker tab exists for the recipient (LRU may have evicted it).
+  // ensureWorkerTabs is idempotent — no-op if already open.
+  await ensureWorkerTabs([m.sender_handle]);
+
+  // Wait briefly for the freshly-opened tab to register itself + load the
+  // thread. Worker tabs report ready when thread-scraper detects the detail
+  // pane. For now we just poll the mapping for up to 15s.
+  let tabId: number | null = null;
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    tabId = getTabIdForSender(m.sender_handle);
+    if (tabId !== null) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  if (tabId === null) {
+    log.warn("background: outbound_reply — no worker tab for sender", { sender: m.sender_handle });
+    reportSendResult(m.platform, m.sender_handle, false, "no_worker_tab");
+    return;
+  }
+
+  // Give the tab a short additional grace period to allow the thread DOM
+  // to finish hydrating (the editor + Submit button mount slightly after
+  // the detail pane).
+  await new Promise((r) => setTimeout(r, 1500));
+
+  try {
+    const result = (await chrome.tabs.sendMessage(tabId, {
+      kind: "send_reply",
+      text: m.text,
+      expected_sender: m.sender_handle,
+    })) as { ok?: boolean; reason?: string };
+    log.info("background: send_reply result", { sender: m.sender_handle, result });
+    reportSendResult(m.platform, m.sender_handle, result?.ok === true, result?.reason);
+  } catch (e) {
+    log.warn("background: send_reply dispatch failed", e);
+    reportSendResult(m.platform, m.sender_handle, false, e instanceof Error ? e.message : String(e));
+  }
+}
+
+function reportSendResult(
+  platform: SendResultMsg["platform"],
+  sender_handle: string,
+  ok: boolean,
+  reason?: string,
+): void {
+  if (!client) return;
+  const msg: SendResultMsg = {
+    type: "send_result",
+    platform,
+    sender_handle,
+    ok,
+    ...(reason !== undefined ? { error: reason } : {}),
+  };
+  client.send(msg);
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
