@@ -12,14 +12,24 @@ export function SidebarNavItem({
   label,
   badge,
   disabled = false,
+  collapsed = false,
 }: {
   to: string;
   icon: ReactNode;
   label: string;
   badge?: ReactNode;
   disabled?: boolean;
+  /** Collapsed mode: icon-only, label hidden, native tooltip via title. */
+  collapsed?: boolean;
 }): ReactElement {
-  const inner = (
+  const inner = collapsed ? (
+    <span className="w-5 h-5 flex items-center justify-center relative">
+      {icon}
+      {badge !== undefined && (
+        <span className="absolute -top-1.5 -right-1.5 scale-90 origin-top-right">{badge}</span>
+      )}
+    </span>
+  ) : (
     <>
       <span className="w-5 h-5 flex items-center justify-center">{icon}</span>
       <span className="flex-1 text-sm">{label}</span>
@@ -29,8 +39,11 @@ export function SidebarNavItem({
   if (disabled) {
     return (
       <div
-        className="flex items-center gap-3 px-3 py-2 rounded-lg text-gray-400 cursor-not-allowed"
-        title="Coming soon"
+        className={cn(
+          "flex items-center rounded-lg text-gray-400 cursor-not-allowed",
+          collapsed ? "justify-center p-2" : "gap-3 px-3 py-2",
+        )}
+        title={collapsed ? `${label} — coming soon` : "Coming soon"}
       >
         {inner}
       </div>
@@ -40,9 +53,11 @@ export function SidebarNavItem({
     <NavLink
       to={to}
       end={to === "/"}
+      title={collapsed ? label : undefined}
       className={({ isActive }) =>
         cn(
-          "flex items-center gap-3 px-3 py-2 rounded-lg transition-colors",
+          "flex items-center rounded-lg transition-colors",
+          collapsed ? "justify-center p-2" : "gap-3 px-3 py-2",
           isActive ? "bg-blue-50 text-blue-700 font-medium" : "text-gray-700 hover:bg-gray-50",
         )
       }

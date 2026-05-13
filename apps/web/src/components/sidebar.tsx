@@ -6,8 +6,11 @@
 
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import type { AvatarSummary } from "../lib/api.js";
+import { cn } from "../lib/cn.js";
 import { PersonaSwitcher } from "./persona-switcher.js";
 import { SidebarNavItem } from "./sidebar-nav-item.js";
+
+const COLLAPSED_KEY = "personae.sidebar.collapsed";
 
 export function Sidebar({
   avatars,
@@ -19,6 +22,15 @@ export function Sidebar({
   onSelect: (name: string) => void;
 }): ReactElement {
   const [pendingCount, setPendingCount] = useState<number>(0);
+  // Persist collapsed state across reloads. Lazy initialiser so we only
+  // touch localStorage once on mount.
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     if (selected === null) {
@@ -31,56 +43,125 @@ export function Sidebar({
       .catch(() => setPendingCount(0));
   }, [selected]);
 
+  const toggle = (): void => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage write failures
+      }
+      return next;
+    });
+  };
+
+  const currentAvatar = avatars.find((a) => a.name === selected);
+
   return (
-    <aside className="w-60 bg-white border-r border-gray-200 flex flex-col h-screen sticky top-0">
+    <aside
+      className={cn(
+        "bg-white border-r border-gray-200 flex flex-col h-screen sticky top-0 transition-[width] duration-150",
+        collapsed ? "w-14" : "w-60",
+      )}
+    >
       <div className="p-3 border-b border-gray-100">
-        <div className="px-3 py-2 text-sm font-semibold text-gray-900">Personae</div>
-        <PersonaSwitcher avatars={avatars} selected={selected} onSelect={onSelect} />
+        <div className={cn("flex items-center mb-1", collapsed ? "justify-center" : "justify-between px-3")}>
+          {!collapsed && <span className="py-2 text-sm font-semibold text-gray-900">Personae</span>}
+          <button
+            type="button"
+            onClick={toggle}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+          >
+            <ChevronIcon direction={collapsed ? "right" : "left"} />
+          </button>
+        </div>
+        {collapsed ? (
+          <button
+            type="button"
+            onClick={toggle}
+            title={currentAvatar?.name ?? "Pick a persona"}
+            className="w-9 h-9 rounded-full bg-gradient-to-br from-purple-400 to-pink-400 flex items-center justify-center text-white text-sm font-semibold mx-auto hover:opacity-90"
+          >
+            {currentAvatar !== undefined ? (currentAvatar.name[0]?.toUpperCase() ?? "?") : "?"}
+          </button>
+        ) : (
+          <PersonaSwitcher avatars={avatars} selected={selected} onSelect={onSelect} />
+        )}
       </div>
-      <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
-        <SectionLabel>Life</SectionLabel>
-        <SidebarNavItem to="/" icon={<HomeIcon />} label="Home" />
-        <SidebarNavItem to="/timeline" icon={<TimelineIcon />} label="Timeline" />
-        <SidebarNavItem to="/memory" icon={<MemoryIcon />} label="Memory" />
-        <SidebarNavItem to="/family" icon={<FamilyIcon />} label="Family" />
+      <nav className={cn("flex-1 py-3 overflow-y-auto", collapsed ? "px-1 space-y-2" : "px-2 space-y-1")}>
+        <SectionLabel collapsed={collapsed}>Life</SectionLabel>
+        <SidebarNavItem to="/" icon={<HomeIcon />} label="Home" collapsed={collapsed} />
+        <SidebarNavItem to="/timeline" icon={<TimelineIcon />} label="Timeline" collapsed={collapsed} />
+        <SidebarNavItem to="/memory" icon={<MemoryIcon />} label="Memory" collapsed={collapsed} />
+        <SidebarNavItem to="/family" icon={<FamilyIcon />} label="Family" collapsed={collapsed} />
 
-        <SectionLabel>Output</SectionLabel>
-        <SidebarNavItem to="/content" icon={<GridIcon />} label="Content" />
-        <SidebarNavItem to="/playground" icon={<PlaygroundIcon />} label="Playground" />
-        <SidebarNavItem to="/rules" icon={<RulesIcon />} label="Rules" />
+        <SectionLabel collapsed={collapsed}>Output</SectionLabel>
+        <SidebarNavItem to="/content" icon={<GridIcon />} label="Content" collapsed={collapsed} />
+        <SidebarNavItem to="/playground" icon={<PlaygroundIcon />} label="Playground" collapsed={collapsed} />
+        <SidebarNavItem to="/rules" icon={<RulesIcon />} label="Rules" collapsed={collapsed} />
 
-        <SectionLabel>Comms</SectionLabel>
-        <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" />
+        <SectionLabel collapsed={collapsed}>Comms</SectionLabel>
+        <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" collapsed={collapsed} />
         <SidebarNavItem
           to="/approvals"
           icon={<CheckIcon />}
           label="Approvals"
+          collapsed={collapsed}
           badge={
             pendingCount > 0 ? (
-              <span className="text-xs font-semibold bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full">
+              <span className="text-[10px] font-semibold bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full">
                 {pendingCount}
               </span>
             ) : undefined
           }
         />
 
-        <SectionLabel>Platforms</SectionLabel>
-        <SidebarNavItem to="/connections" icon={<PlugIcon />} label="Connections" />
+        <SectionLabel collapsed={collapsed}>Platforms</SectionLabel>
+        <SidebarNavItem to="/connections" icon={<PlugIcon />} label="Connections" collapsed={collapsed} />
 
         <div className="my-2 border-t border-gray-100" />
-        <SidebarNavItem to="/notifications" icon={<BellIcon />} label="Notifications" disabled />
-        <SidebarNavItem to="/insights" icon={<ChartIcon />} label="Insights" disabled />
+        <SidebarNavItem
+          to="/notifications"
+          icon={<BellIcon />}
+          label="Notifications"
+          disabled
+          collapsed={collapsed}
+        />
+        <SidebarNavItem to="/insights" icon={<ChartIcon />} label="Insights" disabled collapsed={collapsed} />
       </nav>
-      <div className="px-2 py-3 border-t border-gray-100 space-y-1">
-        <SidebarNavItem to="/settings" icon={<GearIcon />} label="Settings" />
+      <div className={cn("py-3 border-t border-gray-100 space-y-1", collapsed ? "px-1" : "px-2")}>
+        <SidebarNavItem to="/settings" icon={<GearIcon />} label="Settings" collapsed={collapsed} />
       </div>
     </aside>
   );
 }
 
-function SectionLabel({ children }: { children: ReactNode }): ReactElement {
+function SectionLabel({ children, collapsed }: { children: ReactNode; collapsed: boolean }): ReactElement {
+  if (collapsed) {
+    // Replace the text label with a thin horizontal divider so the visual
+    // grouping survives without the heading taking space.
+    return <div className="mx-2 my-2 border-t border-gray-100" aria-hidden />;
+  }
   return (
     <div className="text-xs font-medium text-gray-400 uppercase tracking-wide px-3 pt-3 pb-1">{children}</div>
+  );
+}
+
+function ChevronIcon({ direction }: { direction: "left" | "right" }): ReactElement {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="w-4 h-4"
+    >
+      {direction === "left" ? <path d="M15 6l-6 6 6 6" /> : <path d="M9 6l6 6-6 6" />}
+    </svg>
   );
 }
 
