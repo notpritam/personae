@@ -237,9 +237,14 @@ export async function scrollRegionToTop(region: HTMLElement): Promise<void> {
 // / generic attachment). Skips small icons (≤40px), the avatar (alt matches
 // the sender), platform ribbons (alt="Instagram"), and emoji glyphs
 // (emoji.php paths). Returns the largest matching image's src or undefined.
+//
+// Stickers are NOT <img> tags — Meta renders them as
+//   <div role="img" aria-label="…sticker" style="background-image: url(...)">
+// so we also scan role="img" divs with a background-image URL.
 function extractImageUrl(bubble: HTMLElement): string | undefined {
-  const imgs = Array.from(bubble.querySelectorAll<HTMLImageElement>("img"));
   let best: { src: string; area: number } | null = null;
+
+  const imgs = Array.from(bubble.querySelectorAll<HTMLImageElement>("img"));
   for (const img of imgs) {
     const src = img.src;
     if (!src) continue;
@@ -253,7 +258,42 @@ function extractImageUrl(bubble: HTMLElement): string | undefined {
     if (w > 0 && w <= 40 && h <= 40) continue; // small icons / platform ribbons
     if (best === null || area > best.area) best = { src, area };
   }
+
+  const bgNodes = Array.from(bubble.querySelectorAll<HTMLElement>('[role="img"]'));
+  for (const node of bgNodes) {
+    const bg = node.style.backgroundImage || "";
+    const m = /url\(["']?([^"')]+)["']?\)/.exec(bg);
+    if (!m || !m[1]) continue;
+    const src = m[1];
+    if (src.startsWith("data:")) continue;
+    if (src.includes("/emoji.php/")) continue;
+    const w = parseInt(node.style.width || "", 10) || 0;
+    const h = parseInt(node.style.height || "", 10) || 0;
+    if (w > 0 && w <= 40 && h <= 40) continue;
+    const area = (w || 150) * (h || 150);
+    if (best === null || area > best.area) best = { src, area };
+  }
+
   return best?.src;
+}
+
+// Pull the sticker / role="img" aria-label so the message text isn't blank
+// for sticker-only bubbles. Returns the largest sticker's label.
+function extractStickerLabel(bubble: HTMLElement): string | undefined {
+  let best: { label: string; area: number } | null = null;
+  const bgNodes = Array.from(bubble.querySelectorAll<HTMLElement>('[role="img"]'));
+  for (const node of bgNodes) {
+    const bg = node.style.backgroundImage || "";
+    if (!bg.includes("url(")) continue;
+    const label = node.getAttribute("aria-label");
+    if (!label) continue;
+    const w = parseInt(node.style.width || "", 10) || 0;
+    const h = parseInt(node.style.height || "", 10) || 0;
+    if (w > 0 && w <= 40 && h <= 40) continue;
+    const area = (w || 150) * (h || 150);
+    if (best === null || area > best.area) best = { label, area };
+  }
+  return best?.label;
 }
 
 export interface ScrapeOptions {
@@ -268,11 +308,15 @@ export function scrapeMessages(region: HTMLElement, options?: ScrapeOptions): Th
   for (const node of nodes) {
     const message_id = node.getAttribute("data-message-id");
     if (!message_id) continue;
-    const txt = text(node);
+    let txt = text(node);
     const detected = detectDirection(node);
     if (detected !== null) currentDir = detected;
     const ts_label = findPrecedingTsLabel(node, region);
     const image_url = extractImageUrl(node);
+    if (txt.length === 0) {
+      const stickerLabel = extractStickerLabel(node);
+      if (stickerLabel !== undefined) txt = `[sticker: ${stickerLabel}]`;
+    }
     const entry: ThreadMessage = { message_id, dir: currentDir, text: txt };
     if (ts_label !== undefined) entry.ts_label = ts_label;
     if (image_url !== undefined) entry.image_url = image_url;
