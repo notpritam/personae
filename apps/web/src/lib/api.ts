@@ -22,6 +22,15 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export type Platform = "instagram" | "facebook" | "whatsapp" | "x" | "tiktok" | "youtube" | "linkedin";
+
+export interface Connector {
+  platform: Platform;
+  connected: boolean;
+  via?: "meta_business_suite_extension" | "oauth" | "api_key";
+  last_seen_at?: string | null;
+}
+
 export interface PersonaeConfig {
   schema_version: number;
   api_keys: { elevenlabs: string | null; replicate: string | null };
@@ -196,6 +205,10 @@ export const api = {
   },
   assetBytesUrl: (name: string, id: string): string =>
     `/api/avatars/${encodeURIComponent(name)}/assets/${encodeURIComponent(id)}/bytes`,
+
+  // Connectors
+  getConnectors: (name: string): Promise<Connector[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/connectors`),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
