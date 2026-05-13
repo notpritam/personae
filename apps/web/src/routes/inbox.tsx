@@ -337,6 +337,7 @@ export function Inbox(): ReactElement {
   const [threadDoc, setThreadDoc] = useState<ScrapedThreadDoc | null>(null);
   const [threadLoaded, setThreadLoaded] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>("chat");
+  const [filter, setFilter] = useState("");
 
   useEffect(() => {
     if (selectedAvatar === null) {
@@ -368,8 +369,16 @@ export function Inbox(): ReactElement {
     };
   }, [selectedAvatar]);
 
-  // Server already sorts by last_seen_ts desc.
-  const sortedFans = useMemo<FanListEntry[]>(() => fans, [fans]);
+  // Server already sorts by last_seen_ts desc. Apply the operator's filter on
+  // top — matches display_name OR any linked identity handle, case-insensitive.
+  const sortedFans = useMemo<FanListEntry[]>(() => {
+    const q = filter.trim().toLowerCase();
+    if (q.length === 0) return fans;
+    return fans.filter((f) => {
+      if ((f.profile.display_name ?? "").toLowerCase().includes(q)) return true;
+      return f.identities.some((id) => id.handle.toLowerCase().includes(q));
+    });
+  }, [fans, filter]);
 
   // Right pane keys off identities[0] — pre-merge, every fan has exactly one
   // (platform, handle). Manual cross-platform merge is out of scope here.
@@ -428,7 +437,17 @@ export function Inbox(): ReactElement {
               />
             )}
           </div>
-          <div className="text-[11px] text-gray-400 mt-1">{sortedFans.length} known</div>
+          <div className="text-[11px] text-gray-400 mt-1">
+            {sortedFans.length}
+            {filter.trim().length > 0 ? ` of ${fans.length} match` : " known"}
+          </div>
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Search by name or handle…"
+            className="mt-2 w-full border border-gray-200 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
         </div>
         {!fansLoaded ? (
           <div className="p-6 text-sm text-gray-500">loading…</div>
