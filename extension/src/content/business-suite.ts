@@ -32,12 +32,22 @@ if (location.pathname.startsWith("/latest/home")) {
 }
 
 if (location.pathname.startsWith("/latest/inbox/all")) {
-  const hasClaim = /(?:^|&|#)personae-claim=/.test(location.hash || "");
-  if (hasClaim) {
-    log.info("content: worker tab detected (claim hash present) — starting thread scraper");
-    startThreadScraper();
-  } else {
-    log.info("content: monitor tab — starting inbox-list scraper");
-    startInboxListScraper();
-  }
+  // The URL fragment (#personae-claim=...) may already have been stripped by
+  // BS's router before document_idle, so we can't rely on it. Ask the SW —
+  // it tracks (tabId → sender) authoritatively via thread-tab-manager.
+  chrome.runtime.sendMessage(
+    { kind: "claim_sender" },
+    (resp: { sender_name?: string | null; is_worker?: boolean } | undefined) => {
+      const isWorker = resp?.is_worker === true;
+      if (isWorker) {
+        log.info("content: worker tab (SW-confirmed) — starting thread scraper", {
+          sender_name: resp?.sender_name ?? null,
+        });
+        startThreadScraper();
+      } else {
+        log.info("content: monitor tab — starting inbox-list scraper");
+        startInboxListScraper();
+      }
+    },
+  );
 }
