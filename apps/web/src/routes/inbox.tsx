@@ -7,7 +7,13 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useAppShell } from "../components/app-shell.js";
 import { Markdown } from "../components/markdown.js";
-import { api, type FanListEntry, type ScrapedThreadDoc, type ScrapedThreadMessage } from "../lib/api.js";
+import {
+  api,
+  type FanControls,
+  type FanListEntry,
+  type ScrapedThreadDoc,
+  type ScrapedThreadMessage,
+} from "../lib/api.js";
 
 function formatLastActivity(iso: string): string {
   const d = new Date(iso);
@@ -105,11 +111,28 @@ function groupByTsLabel(messages: ScrapedThreadMessage[]): MessageGroup[] {
   return groups;
 }
 
-type RightTab = "chat" | "facts" | "likes" | "dislikes" | "boundaries" | "timeline" | "notes" | "context";
+type RightTab =
+  | "chat"
+  | "facts"
+  | "likes"
+  | "dislikes"
+  | "boundaries"
+  | "timeline"
+  | "notes"
+  | "learned"
+  | "context"
+  | "controls";
 
-type ReadOnlyTab = "facts" | "likes" | "dislikes" | "boundaries" | "timeline" | "context";
+type ReadOnlyTab = "facts" | "likes" | "dislikes" | "boundaries" | "timeline" | "learned" | "context";
 
-const READONLY_TABS: ReadonlyArray<ReadOnlyTab> = ["facts", "likes", "dislikes", "boundaries", "timeline"];
+const READONLY_TABS: ReadonlyArray<ReadOnlyTab> = [
+  "facts",
+  "likes",
+  "dislikes",
+  "boundaries",
+  "timeline",
+  "learned",
+];
 
 const TAB_LABELS: Record<RightTab, string> = {
   chat: "Chat",
@@ -119,7 +142,9 @@ const TAB_LABELS: Record<RightTab, string> = {
   boundaries: "Boundaries",
   timeline: "Timeline",
   notes: "Notes",
+  learned: "Learned",
   context: "Context",
+  controls: "Tone & controls",
 };
 
 type ReadOnlyFetcher = (avatar: string, personId: string) => Promise<{ body: string }>;
@@ -130,6 +155,7 @@ const READONLY_FETCHERS: Record<ReadOnlyTab, ReadOnlyFetcher> = {
   dislikes: api.getFanDislikes,
   boundaries: api.getFanBoundaries,
   timeline: api.getFanTimeline,
+  learned: api.getFanLearned,
   context: api.getFanContext,
 };
 
@@ -329,6 +355,279 @@ function NotesPane({ avatar, personId }: NotesPaneProps): ReactElement {
   );
 }
 
+interface ControlsPaneProps {
+  avatar: string;
+  personId: string;
+}
+
+const TONE_OPTIONS: { value: string; label: string }[] = [
+  { value: "default", label: "Default (no opinion)" },
+  { value: "casual", label: "Casual" },
+  { value: "warm", label: "Warm" },
+  { value: "flirty", label: "Flirty" },
+  { value: "playful", label: "Playful" },
+  { value: "professional", label: "Professional" },
+  { value: "cold", label: "Cold / distant" },
+  { value: "sarcastic", label: "Sarcastic" },
+  { value: "custom", label: "Custom (write below)" },
+];
+
+function ControlsPane({ avatar, personId }: ControlsPaneProps): ReactElement {
+  const [controls, setControls] = useState<FanControls | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [blocklistDraft, setBlocklistDraft] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    api
+      .getFanControls(avatar, personId)
+      .then((c) => {
+        if (cancelled) return;
+        setControls(c);
+        setBlocklistDraft(c.topic_blocklist.join(", "));
+        setLoaded(true);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setErr(String(e instanceof Error ? e.message : e));
+        setLoaded(true);
+      });
+    return (): void => {
+      cancelled = true;
+    };
+  }, [avatar, personId]);
+
+  const patch = (p: Partial<FanControls>): void => {
+    setControls((prev) => (prev !== null ? { ...prev, ...p } : prev));
+  };
+
+  const save = async (): Promise<void> => {
+    if (controls === null || saving) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const next = await api.putFanControls(avatar, personId, {
+        ...controls,
+        topic_blocklist: blocklistDraft
+          .split(",")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0),
+      });
+      setControls(next);
+      setSavedAt(Date.now());
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = async (): Promise<void> => {
+    if (saving) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const next = await api.resetFanControls(avatar, personId);
+      setControls(next);
+      setBlocklistDraft(next.topic_blocklist.join(", "));
+      setSavedAt(Date.now());
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!loaded) return <div className="p-6 text-sm text-gray-500">loading…</div>;
+  if (controls === null) return <div className="p-6 text-sm text-red-500">{err ?? "failed to load"}</div>;
+
+  return (
+    <div className="flex-1 overflow-y-auto p-6 space-y-6 max-w-2xl">
+      <div className="flex items-center gap-3">
+        <h2 className="text-sm font-semibold text-gray-700">Tone &amp; controls</h2>
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={saving}
+          className="text-xs px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:bg-gray-300"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <button
+          type="button"
+          onClick={() => void reset()}
+          disabled={saving}
+          className="text-xs px-3 py-1 rounded border border-gray-300 hover:bg-gray-50 disabled:opacity-50"
+        >
+          Reset to defaults
+        </button>
+        {savedAt !== null && <span className="text-[11px] text-gray-500">saved</span>}
+        {err !== null && <span className="text-[11px] text-red-500">{err}</span>}
+      </div>
+
+      <Field label="Tone preset">
+        <select
+          value={controls.tone}
+          onChange={(e) => patch({ tone: e.target.value as FanControls["tone"] })}
+          className="border border-gray-300 rounded px-2 py-1 text-sm"
+        >
+          {TONE_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+
+      {controls.tone === "custom" && (
+        <Field label="Custom tone description">
+          <input
+            type="text"
+            value={controls.custom_tone}
+            onChange={(e) => patch({ custom_tone: e.target.value })}
+            placeholder="e.g. 'aloof but caring big-sister energy'"
+            className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+          />
+        </Field>
+      )}
+
+      <Field label="Length preference">
+        <select
+          value={controls.length_pref}
+          onChange={(e) => patch({ length_pref: e.target.value as FanControls["length_pref"] })}
+          className="border border-gray-300 rounded px-2 py-1 text-sm"
+        >
+          <option value="terse">Terse (1-5 words)</option>
+          <option value="normal">Normal (5-15 words)</option>
+          <option value="generous">Generous (15-30 words)</option>
+        </select>
+      </Field>
+
+      <Field label="Emoji budget (max per message)">
+        <input
+          type="number"
+          min={0}
+          max={5}
+          value={controls.emoji_budget}
+          onChange={(e) => patch({ emoji_budget: Math.max(0, Math.min(5, Number(e.target.value) || 0)) })}
+          className="w-20 border border-gray-300 rounded px-2 py-1 text-sm"
+        />
+      </Field>
+
+      <Field label="Conversation goal">
+        <select
+          value={controls.conversation_goal}
+          onChange={(e) => patch({ conversation_goal: e.target.value as FanControls["conversation_goal"] })}
+          className="border border-gray-300 rounded px-2 py-1 text-sm"
+        >
+          <option value="build_rapport">Build rapport</option>
+          <option value="keep_conversation_going">Keep conversation going</option>
+          <option value="keep_at_arms_length">Keep at arm's length</option>
+          <option value="funnel_to_offer">Funnel to offer / merch</option>
+          <option value="wind_down">Wind conversation down</option>
+        </select>
+      </Field>
+
+      <Field label="Energy match">
+        <select
+          value={controls.energy_match}
+          onChange={(e) => patch({ energy_match: e.target.value as FanControls["energy_match"] })}
+          className="border border-gray-300 rounded px-2 py-1 text-sm"
+        >
+          <option value="match">Match their energy</option>
+          <option value="one_above">One step above</option>
+          <option value="one_below">One step below</option>
+        </select>
+      </Field>
+
+      <Field label="Reply latency target">
+        <select
+          value={controls.reply_latency}
+          onChange={(e) => patch({ reply_latency: e.target.value as FanControls["reply_latency"] })}
+          className="border border-gray-300 rounded px-2 py-1 text-sm"
+        >
+          <option value="instant">Instant</option>
+          <option value="minutes">Within minutes</option>
+          <option value="hour">Within an hour</option>
+          <option value="longer">Longer / busy</option>
+        </select>
+      </Field>
+
+      <Field label="Topic blocklist (comma-separated)">
+        <input
+          type="text"
+          value={blocklistDraft}
+          onChange={(e) => setBlocklistDraft(e.target.value)}
+          placeholder="e.g. money, location, ex-partner"
+          className="w-full border border-gray-300 rounded px-2 py-1 text-sm"
+        />
+      </Field>
+
+      <Field label="Custom instructions for this person">
+        <textarea
+          value={controls.custom_instructions}
+          onChange={(e) => patch({ custom_instructions: e.target.value })}
+          placeholder="e.g. 'always ask about her cat', 'never mention the ex'"
+          className="w-full border border-gray-300 rounded px-3 py-2 text-sm h-20 resize-none"
+        />
+      </Field>
+
+      <div className="space-y-2">
+        <Toggle
+          label="OK to address by name"
+          value={controls.address_by_name}
+          onChange={(v) => patch({ address_by_name: v })}
+        />
+        <Toggle
+          label="OK for bot to send first / reach out proactively"
+          value={controls.send_first_allowed}
+          onChange={(v) => patch({ send_first_allowed: v })}
+        />
+        <Toggle
+          label="Mirror their language (auto-translate if they switch)"
+          value={controls.mirror_language}
+          onChange={(v) => patch({ mirror_language: v })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }): ReactElement {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-gray-600">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Toggle({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+}): ReactElement {
+  return (
+    <label className="flex items-center gap-2 text-sm cursor-pointer">
+      <input
+        type="checkbox"
+        checked={value}
+        onChange={(e) => onChange(e.target.checked)}
+        className="rounded"
+      />
+      <span className="text-gray-700">{label}</span>
+    </label>
+  );
+}
+
 export function Inbox(): ReactElement {
   const { selectedAvatar } = useAppShell();
   const [fans, setFans] = useState<FanListEntry[]>([]);
@@ -523,7 +822,7 @@ export function Inbox(): ReactElement {
               )}
             </header>
             <nav className="border-b border-gray-200 bg-white px-6 flex gap-4 text-xs overflow-x-auto">
-              {(["chat", ...READONLY_TABS, "notes", "context"] as const).map((t) => (
+              {(["chat", ...READONLY_TABS, "notes", "context", "controls"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -540,6 +839,8 @@ export function Inbox(): ReactElement {
             </nav>
             {rightTab === "notes" ? (
               <NotesPane avatar={selectedAvatar} personId={active.person_id} />
+            ) : rightTab === "controls" ? (
+              <ControlsPane avatar={selectedAvatar} personId={active.person_id} />
             ) : rightTab !== "chat" ? (
               <ReadOnlyPane avatar={selectedAvatar} personId={active.person_id} tab={rightTab} />
             ) : (

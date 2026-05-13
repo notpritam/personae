@@ -1,41 +1,69 @@
 // apps/web/src/routes/playground.tsx
-// Operator-facing AI playground. Pick a fan from the left rail, type messages
-// AS that fan from the right pane, and watch the avatar's AI reply land in
-// real time. Stateless — does NOT persist anything. The exact prompt that
-// produced each reply is exposed in a collapsible drawer for debugging.
+// Operator-facing AI training playground. Pick a fan from the left rail,
+// type a message AS them, generate 5 candidate replies (5 distinct style
+// lenses), click the best one + optionally write a remark explaining why.
+// Each pick logs to learnings.jsonl and fires the rule-proposer in the
+// background — new proposed rules show up under /rules for approval.
 
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
-import { api, type FanListEntry, type PlaygroundTurn } from "../lib/api.js";
+import {
+  api,
+  type FanListEntry,
+  type LensName,
+  type PlaygroundTurn,
+  type ReplyCandidate,
+} from "../lib/api.js";
 import { cn } from "../lib/cn.js";
 
 interface ShellContext {
   selectedAvatar: string | null;
 }
 
-interface SessionMessage extends PlaygroundTurn {
-  prompt?: string;
-  error?: string;
+interface ChatTurn extends PlaygroundTurn {
+  // Set on assistant turns that originated from a candidate pick.
+  picked_lens?: LensName;
 }
+
+const LENS_LABEL: Record<LensName, string> = {
+  direct: "Direct",
+  curious: "Curious",
+  warm: "Warm",
+  playful: "Playful",
+  extra_concise: "Extra concise",
+};
+
+const LENS_COLOR: Record<LensName, string> = {
+  direct: "border-slate-400 bg-slate-50",
+  curious: "border-amber-400 bg-amber-50",
+  warm: "border-rose-400 bg-rose-50",
+  playful: "border-violet-400 bg-violet-50",
+  extra_concise: "border-emerald-400 bg-emerald-50",
+};
 
 function relativeTime(iso: string | undefined): string {
   if (!iso) return "—";
-  const then = new Date(iso).getTime();
-  const diffSec = Math.round((Date.now() - then) / 1000);
-  if (diffSec < 60) return `${diffSec}s ago`;
-  if (diffSec < 3600) return `${Math.round(diffSec / 60)}m ago`;
-  if (diffSec < 86_400) return `${Math.round(diffSec / 3600)}h ago`;
-  return `${Math.round(diffSec / 86_400)}d ago`;
+  const diffSec = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (diffSec < 60) return `${diffSec}s`;
+  if (diffSec < 3600) return `${Math.round(diffSec / 60)}m`;
+  if (diffSec < 86_400) return `${Math.round(diffSec / 3600)}h`;
+  return `${Math.round(diffSec / 86_400)}d`;
 }
 
 export function Playground(): ReactElement {
   const { selectedAvatar } = useOutletContext<ShellContext>();
   const [fans, setFans] = useState<FanListEntry[]>([]);
   const [selectedFan, setSelectedFan] = useState<string | null>(null);
-  const [session, setSession] = useState<SessionMessage[]>([]);
+  const [filter, setFilter] = useState("");
+  const [history, setHistory] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [showPromptIndex, setShowPromptIndex] = useState<number | null>(null);
+  const [candidates, setCandidates] = useState<ReplyCandidate[]>([]);
+  const [showPromptFor, setShowPromptFor] = useState<number | null>(null);
+  const [remark, setRemark] = useState("");
+  const [pickingIndex, setPickingIndex] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pickedToast, setPickedToast] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -50,55 +78,115 @@ export function Playground(): ReactElement {
   }, [selectedAvatar]);
 
   useEffect(() => {
-    setSession([]);
-    setShowPromptIndex(null);
+    setHistory([]);
+    setCandidates([]);
+    setRemark("");
+    setShowPromptFor(null);
+    setError(null);
+    setPickedToast(null);
   }, [selectedFan]);
 
   useEffect(() => {
     const el = scrollRef.current;
     if (el !== null) el.scrollTop = el.scrollHeight;
-  }, [session, loading]);
+  }, [history, candidates, loading]);
 
   const activeFan = useMemo(() => fans.find((f) => f.person_id === selectedFan) ?? null, [fans, selectedFan]);
 
-  const send = async (): Promise<void> => {
+  const filteredFans = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (q.length === 0) return fans;
+    return fans.filter((f) => {
+      if ((f.profile.display_name ?? "").toLowerCase().includes(q)) return true;
+      return f.identities.some((id) => id.handle.toLowerCase().includes(q));
+    });
+  }, [fans, filter]);
+
+  const generate = useCallback(async (): Promise<void> => {
     if (selectedAvatar === null || selectedFan === null) return;
     const text = input.trim();
     if (text.length === 0 || loading) return;
     setInput("");
+    setRemark("");
+    setShowPromptFor(null);
+    setPickedToast(null);
+    setError(null);
 
-    const userTurn: SessionMessage = { role: "user", text };
-    const optimistic = [...session, userTurn];
-    setSession(optimistic);
+    const nextHistory: ChatTurn[] = [...history, { role: "user", text }];
+    setHistory(nextHistory);
+    setCandidates([]);
     setLoading(true);
-
     try {
-      const result = await api.playgroundReply(
+      const result = await api.playgroundCandidates(
         selectedAvatar,
         selectedFan,
-        optimistic.map(({ role, text: t }) => ({ role, text: t })),
+        nextHistory.map(({ role, text: t }) => ({ role, text: t })),
       );
-      const assistantTurn: SessionMessage = {
-        role: "assistant",
-        text: result.reply,
-        prompt: result.prompt,
-      };
-      setSession([...optimistic, assistantTurn]);
+      setCandidates(result.candidates);
     } catch (err) {
-      const errorTurn: SessionMessage = {
-        role: "assistant",
-        text: "",
-        error: err instanceof Error ? err.message : String(err),
-      };
-      setSession([...optimistic, errorTurn]);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
+  }, [selectedAvatar, selectedFan, input, loading, history]);
+
+  const pick = async (index: number): Promise<void> => {
+    if (selectedAvatar === null || selectedFan === null) return;
+    if (pickingIndex !== null) return;
+    const chosen = candidates[index];
+    if (!chosen) return;
+    setPickingIndex(index);
+    try {
+      const lastUserMessage = [...history].reverse().find((h) => h.role === "user")?.text;
+      await api.playgroundPick(selectedAvatar, {
+        person_id: selectedFan,
+        candidates,
+        picked_index: index,
+        remark: remark.trim(),
+        ...(lastUserMessage !== undefined ? { fan_message: lastUserMessage } : {}),
+      });
+      const assistantTurn: ChatTurn = {
+        role: "assistant",
+        text: chosen.text,
+        picked_lens: chosen.lens,
+      };
+      setHistory((h) => [...h, assistantTurn]);
+      setCandidates([]);
+      setRemark("");
+      setShowPromptFor(null);
+      setPickedToast("Pick logged. Proposed rules will appear under /rules.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPickingIndex(null);
+    }
+  };
+
+  const regenerate = (): void => {
+    // Re-fire candidate generation against the same input (the last user message).
+    if (selectedAvatar === null || selectedFan === null || history.length === 0 || loading) return;
+    setCandidates([]);
+    setLoading(true);
+    setShowPromptFor(null);
+    setError(null);
+    void api
+      .playgroundCandidates(
+        selectedAvatar,
+        selectedFan,
+        history.map(({ role, text }) => ({ role, text })),
+      )
+      .then((r) => setCandidates(r.candidates))
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setLoading(false));
   };
 
   const resetSession = (): void => {
-    setSession([]);
-    setShowPromptIndex(null);
+    setHistory([]);
+    setCandidates([]);
+    setRemark("");
+    setShowPromptFor(null);
+    setPickedToast(null);
+    setError(null);
   };
 
   if (selectedAvatar === null) {
@@ -107,21 +195,25 @@ export function Playground(): ReactElement {
 
   return (
     <div className="flex h-screen bg-gray-50">
-      {/* Left rail — fan picker */}
       <aside className="w-72 border-r border-gray-200 bg-white flex flex-col">
         <div className="px-4 py-3 border-b border-gray-100">
           <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">Roleplay as</div>
           <div className="text-sm font-medium text-gray-900 mt-0.5">
-            {fans.length} known {fans.length === 1 ? "person" : "people"}
+            {filteredFans.length} {filteredFans.length === 1 ? "person" : "people"}
           </div>
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter…"
+            className="mt-2 w-full border border-gray-200 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
         </div>
         <div className="flex-1 overflow-y-auto">
-          {fans.length === 0 && (
-            <div className="p-4 text-xs text-gray-500 italic">
-              No fans yet. Enable the extension and wait for the first scrape.
-            </div>
+          {filteredFans.length === 0 && (
+            <div className="p-4 text-xs text-gray-500 italic">No fans match.</div>
           )}
-          {fans.map((f) => (
+          {filteredFans.map((f) => (
             <button
               key={f.person_id}
               onClick={() => setSelectedFan(f.person_id)}
@@ -147,7 +239,7 @@ export function Playground(): ReactElement {
                   {f.profile.display_name ?? f.person_id.slice(0, 12)}
                 </div>
                 <div className="text-xs text-gray-500 truncate">
-                  {f.profile.msg_count ?? 0} msgs · {relativeTime(f.profile.last_seen_ts)}
+                  {f.profile.msg_count ?? 0} msgs · {relativeTime(f.profile.last_seen_ts)} ago
                 </div>
               </div>
             </button>
@@ -155,8 +247,7 @@ export function Playground(): ReactElement {
         </div>
       </aside>
 
-      {/* Right pane — chat */}
-      <main className="flex-1 flex flex-col">
+      <main className="flex-1 flex flex-col min-w-0">
         {activeFan === null ? (
           <div className="flex-1 flex items-center justify-center text-sm text-gray-500">
             ← Pick someone to roleplay as
@@ -169,45 +260,85 @@ export function Playground(): ReactElement {
                   {activeFan.profile.display_name ?? activeFan.person_id}
                 </div>
                 <div className="text-xs text-gray-500">
-                  You are typing AS them; the avatar's AI is replying.
+                  You type AS them. The AI generates 5 candidate replies. Pick one to train.
                 </div>
               </div>
               <button
                 onClick={resetSession}
-                disabled={session.length === 0}
+                disabled={history.length === 0}
                 className="text-xs text-gray-600 px-3 py-1.5 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Reset session
               </button>
             </header>
 
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-6 py-4 space-y-3">
-              {session.length === 0 && (
-                <div className="text-sm text-gray-500 italic text-center mt-12">
-                  Start the conversation — type below as if you were{" "}
-                  {activeFan.profile.display_name ?? "this person"}.
-                </div>
-              )}
-              {session.map((m, i) => (
-                <Bubble
-                  key={i}
-                  message={m}
-                  index={i}
-                  showPrompt={showPromptIndex === i}
-                  onToggle={() => setShowPromptIndex(showPromptIndex === i ? null : i)}
-                />
-              ))}
-              {loading && (
-                <div className="flex justify-start">
-                  <div className="px-3 py-2 rounded-lg bg-gray-100 text-gray-500 text-sm italic">
-                    Thinking…
+            <div ref={scrollRef} className="flex-1 overflow-y-auto">
+              <div className="max-w-3xl mx-auto px-6 py-4 space-y-3">
+                {history.length === 0 && candidates.length === 0 && !loading && (
+                  <div className="text-sm text-gray-500 italic text-center mt-12">
+                    Start by typing a message as {activeFan.profile.display_name ?? "this fan"}.
                   </div>
-                </div>
-              )}
+                )}
+                {history.map((m, i) => (
+                  <HistoryBubble key={i} turn={m} />
+                ))}
+                {loading && (
+                  <div className="flex justify-start">
+                    <div className="px-3 py-2 rounded-lg bg-gray-100 text-gray-500 text-sm italic">
+                      Generating 5 candidates…
+                    </div>
+                  </div>
+                )}
+                {candidates.length > 0 && !loading && (
+                  <div className="space-y-3 mt-4">
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        Pick one to send + log
+                      </div>
+                      <button
+                        onClick={regenerate}
+                        className="text-xs text-gray-600 px-3 py-1 border border-gray-300 rounded hover:bg-gray-50"
+                      >
+                        Regenerate
+                      </button>
+                    </div>
+                    <textarea
+                      value={remark}
+                      onChange={(e) => setRemark(e.target.value)}
+                      placeholder="Optional: why are you about to pick what you pick? (e.g. 'too eager', 'wrong tone for this person')"
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm h-16 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {candidates.map((c, i) => (
+                        <CandidateCard
+                          key={i}
+                          candidate={c}
+                          index={i}
+                          showPrompt={showPromptFor === i}
+                          onTogglePrompt={() => setShowPromptFor(showPromptFor === i ? null : i)}
+                          onPick={() => void pick(i)}
+                          picking={pickingIndex === i}
+                          disabled={pickingIndex !== null && pickingIndex !== i}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {pickedToast !== null && (
+                  <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2">
+                    {pickedToast}
+                  </div>
+                )}
+                {error !== null && (
+                  <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
+                    {error}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="border-t border-gray-200 bg-white px-6 py-3">
-              <div className="flex gap-2">
+              <div className="max-w-3xl mx-auto flex gap-2">
                 <input
                   className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   type="text"
@@ -217,19 +348,25 @@ export function Playground(): ReactElement {
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
-                      void send();
+                      void generate();
                     }
                   }}
-                  disabled={loading}
+                  disabled={loading || candidates.length > 0}
                 />
                 <button
-                  onClick={() => void send()}
-                  disabled={loading || input.trim().length === 0}
+                  onClick={() => void generate()}
+                  disabled={loading || input.trim().length === 0 || candidates.length > 0}
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
                 >
-                  Send
+                  Generate 5
                 </button>
               </div>
+              {candidates.length > 0 && (
+                <div className="text-[11px] text-gray-500 text-center mt-2 max-w-3xl mx-auto">
+                  Pick a card above to send the reply and log the training event — then you can send the next
+                  message.
+                </div>
+              )}
             </div>
           </>
         )}
@@ -238,24 +375,8 @@ export function Playground(): ReactElement {
   );
 }
 
-interface BubbleProps {
-  message: SessionMessage;
-  index: number;
-  showPrompt: boolean;
-  onToggle: () => void;
-}
-
-function Bubble({ message, showPrompt, onToggle }: BubbleProps): ReactElement {
-  const isUser = message.role === "user";
-  if (message.error !== undefined) {
-    return (
-      <div className="flex justify-start">
-        <div className="max-w-[80%] px-3 py-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-          AI call failed: {message.error}
-        </div>
-      </div>
-    );
-  }
+function HistoryBubble({ turn }: { turn: ChatTurn }): ReactElement {
+  const isUser = turn.role === "user";
   return (
     <div className={isUser ? "flex justify-end" : "flex justify-start"}>
       <div className="max-w-[80%] flex flex-col gap-1">
@@ -267,22 +388,75 @@ function Bubble({ message, showPrompt, onToggle }: BubbleProps): ReactElement {
               : "bg-white border border-gray-200 text-gray-900 rounded-bl-md",
           )}
         >
-          {message.text}
+          {turn.text}
         </div>
-        {!isUser && message.prompt !== undefined && (
-          <button
-            onClick={onToggle}
-            className="self-start text-[11px] text-gray-500 hover:text-gray-800 underline underline-offset-2"
-          >
-            {showPrompt ? "Hide prompt" : "View prompt"}
-          </button>
-        )}
-        {!isUser && showPrompt && message.prompt !== undefined && (
-          <pre className="self-start max-w-[100%] mt-1 p-3 bg-gray-900 text-gray-100 text-[11px] rounded-lg overflow-x-auto whitespace-pre-wrap font-mono">
-            {message.prompt}
-          </pre>
+        {!isUser && turn.picked_lens !== undefined && (
+          <span className="self-start text-[10px] uppercase tracking-wide text-gray-400">
+            picked: {LENS_LABEL[turn.picked_lens]}
+          </span>
         )}
       </div>
+    </div>
+  );
+}
+
+interface CandidateCardProps {
+  candidate: ReplyCandidate;
+  index: number;
+  showPrompt: boolean;
+  onTogglePrompt: () => void;
+  onPick: () => void;
+  picking: boolean;
+  disabled: boolean;
+}
+
+function CandidateCard({
+  candidate,
+  showPrompt,
+  onTogglePrompt,
+  onPick,
+  picking,
+  disabled,
+}: CandidateCardProps): ReactElement {
+  const hasError = candidate.error !== undefined;
+  return (
+    <div
+      className={cn(
+        "rounded-xl border-2 p-3 flex flex-col gap-2 transition-shadow",
+        LENS_COLOR[candidate.lens],
+        disabled && "opacity-50",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600">
+          {LENS_LABEL[candidate.lens]}
+        </span>
+        <button
+          onClick={onTogglePrompt}
+          className="text-[10px] text-gray-500 hover:text-gray-800 underline underline-offset-2"
+        >
+          {showPrompt ? "hide prompt" : "view prompt"}
+        </button>
+      </div>
+      <div className="text-sm text-gray-900 whitespace-pre-wrap min-h-[2.5rem]">
+        {hasError ? (
+          <span className="text-red-600 italic text-xs">error: {candidate.error}</span>
+        ) : (
+          candidate.text
+        )}
+      </div>
+      {showPrompt && (
+        <pre className="mt-1 p-2 bg-gray-900 text-gray-100 text-[10px] rounded overflow-x-auto whitespace-pre-wrap font-mono max-h-64 overflow-y-auto">
+          {candidate.prompt}
+        </pre>
+      )}
+      <button
+        onClick={onPick}
+        disabled={hasError || picking || disabled}
+        className="self-end text-xs px-3 py-1.5 bg-gray-900 text-white rounded hover:bg-gray-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
+      >
+        {picking ? "Picking…" : "Pick this"}
+      </button>
     </div>
   );
 }

@@ -181,6 +181,79 @@ export interface PlaygroundTurn {
   text: string;
 }
 
+export type LensName = "direct" | "curious" | "warm" | "playful" | "extra_concise";
+
+export interface ReplyCandidate {
+  lens: LensName;
+  text: string;
+  prompt: string;
+  error?: string;
+}
+
+export type TonePreset =
+  | "default"
+  | "casual"
+  | "warm"
+  | "flirty"
+  | "playful"
+  | "professional"
+  | "cold"
+  | "sarcastic"
+  | "custom";
+
+export type LengthPref = "terse" | "normal" | "generous";
+export type ReplyLatency = "instant" | "minutes" | "hour" | "longer";
+export type EnergyMatch = "match" | "one_above" | "one_below";
+export type ConversationGoal =
+  | "build_rapport"
+  | "keep_at_arms_length"
+  | "funnel_to_offer"
+  | "keep_conversation_going"
+  | "wind_down";
+
+export interface FanControls {
+  schema_version: 1;
+  tone: TonePreset;
+  custom_tone: string;
+  length_pref: LengthPref;
+  emoji_budget: number;
+  address_by_name: boolean;
+  custom_instructions: string;
+  topic_blocklist: string[];
+  reply_latency: ReplyLatency;
+  send_first_allowed: boolean;
+  mirror_language: boolean;
+  conversation_goal: ConversationGoal;
+  energy_match: EnergyMatch;
+  updated_at: string;
+}
+
+export type RuleScope = "avatar_voice" | "avatar_persona" | "fan_learned";
+
+export interface PendingRule {
+  id: string;
+  scope: RuleScope;
+  confidence: "high" | "medium" | "low";
+  created_at: string;
+  source_pick_ts: string;
+  person_id: string | null;
+  status: "pending" | "approved" | "rejected";
+  reasoning: string;
+  rule_text: string;
+}
+
+export interface LearningEvent {
+  ts: string;
+  kind: "playground_pick" | "approvals_pick";
+  avatar: string;
+  person_id: string | null;
+  candidates: { lens: string; text: string }[];
+  picked_index: number;
+  remark: string;
+  picked_prompt?: string;
+  fan_message?: string;
+}
+
 export const api = {
   getHealth: (): Promise<{ ok: boolean; version: string }> => req("/health"),
   getConfig: (): Promise<PersonaeConfig> => req("/config"),
@@ -410,6 +483,73 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/playground/reply`, {
       method: "POST",
       body: JSON.stringify({ person_id: personId, messages }),
+    }),
+
+  playgroundCandidates: (
+    name: string,
+    personId: string,
+    messages: PlaygroundTurn[],
+  ): Promise<{ candidates: ReplyCandidate[] }> =>
+    req(`/avatars/${encodeURIComponent(name)}/playground/candidates`, {
+      method: "POST",
+      body: JSON.stringify({ person_id: personId, messages }),
+    }),
+
+  playgroundPick: (
+    name: string,
+    payload: {
+      person_id: string | null;
+      candidates: ReplyCandidate[];
+      picked_index: number;
+      remark: string;
+      fan_message?: string;
+    },
+  ): Promise<{ ok: true; logged_at: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/playground/pick`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  // Per-fan operator controls
+  getFanControls: (name: string, personId: string): Promise<FanControls> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/controls`),
+  putFanControls: (name: string, personId: string, patch: Partial<FanControls>): Promise<FanControls> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/controls`, {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  resetFanControls: (name: string, personId: string): Promise<FanControls> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/controls/reset`, {
+      method: "POST",
+    }),
+
+  // Per-fan learned rules (auto-applied from approved pending_rules with scope=fan_learned)
+  getFanLearned: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/learned`),
+  putFanLearned: (name: string, personId: string, body: string): Promise<{ ok: true }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/learned`, {
+      method: "PUT",
+      body: JSON.stringify({ body }),
+    }),
+
+  // Rule review queue
+  listPendingRules: (name: string): Promise<PendingRule[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/rules`),
+  listRecentPicks: (name: string): Promise<LearningEvent[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/rules/recent-picks`),
+  approveRule: (name: string, ruleId: string, ruleText?: string): Promise<{ ok: true; rule: PendingRule }> =>
+    req(`/avatars/${encodeURIComponent(name)}/rules/${encodeURIComponent(ruleId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify(ruleText !== undefined ? { rule_text: ruleText } : {}),
+    }),
+  rejectRule: (name: string, ruleId: string): Promise<{ ok: true; rule: PendingRule }> =>
+    req(`/avatars/${encodeURIComponent(name)}/rules/${encodeURIComponent(ruleId)}/reject`, {
+      method: "POST",
+    }),
+  editRule: (name: string, ruleId: string, ruleText: string): Promise<{ ok: true; rule: PendingRule }> =>
+    req(`/avatars/${encodeURIComponent(name)}/rules/${encodeURIComponent(ruleId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ rule_text: ruleText }),
     }),
 
   // Posts
