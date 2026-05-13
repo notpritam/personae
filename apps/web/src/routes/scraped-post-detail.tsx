@@ -346,12 +346,12 @@ function CommentRow({ comment, approval, avatar, postId, onChange }: CommentRowP
       ? pickedApproval.candidates[pickedApproval.picked_index]?.text
       : undefined;
 
-  const generate = async (): Promise<void> => {
+  const generate = async (force = false): Promise<void> => {
     if (generating) return;
     setGenerating(true);
     setError(null);
     try {
-      await api.generateCommentReply(avatar, postId, comment.comment_id);
+      await api.generateCommentReply(avatar, postId, comment.comment_id, { force });
       onChange();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -422,30 +422,52 @@ function CommentRow({ comment, approval, avatar, postId, onChange }: CommentRowP
 
         {pendingApproval && pendingApproval.candidates.length > 0 && (
           <div className="bg-amber-50/40 border border-amber-200 rounded-lg p-3 space-y-2">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
-              AI suggested replies · pick one
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                AI reply suggestion
+              </div>
+              <button
+                type="button"
+                onClick={() => void generate(true)}
+                disabled={generating}
+                className="text-[11px] text-gray-600 hover:text-gray-900 underline underline-offset-2 disabled:opacity-50"
+              >
+                {generating ? "Regenerating…" : "Regenerate"}
+              </button>
             </div>
             <input
               type="text"
               value={remark}
               onChange={(e) => setRemark(e.target.value)}
-              placeholder="Optional: why this one?"
+              placeholder="Optional remark (why you chose / edited this)"
               className="w-full border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {pendingApproval.candidates.map((c, i) => (
-                <CandidateCard
-                  key={i}
-                  candidate={c}
-                  showPrompt={showPromptFor === i}
-                  onTogglePrompt={() => setShowPromptFor(showPromptFor === i ? null : i)}
-                  onPick={() => void pick(i)}
-                  picking={picking === i}
-                  disabled={picking !== null && picking !== i}
-                  pickLabel="Pick this"
-                />
-              ))}
-            </div>
+            {pendingApproval.candidates.length === 1 ? (
+              <CandidateCard
+                candidate={pendingApproval.candidates[0]!}
+                showPrompt={showPromptFor === 0}
+                onTogglePrompt={() => setShowPromptFor(showPromptFor === 0 ? null : 0)}
+                onPick={() => void pick(0)}
+                picking={picking === 0}
+                disabled={picking !== null && picking !== 0}
+                pickLabel="Approve & send"
+              />
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {pendingApproval.candidates.map((c, i) => (
+                  <CandidateCard
+                    key={i}
+                    candidate={c}
+                    showPrompt={showPromptFor === i}
+                    onTogglePrompt={() => setShowPromptFor(showPromptFor === i ? null : i)}
+                    onPick={() => void pick(i)}
+                    picking={picking === i}
+                    disabled={picking !== null && picking !== i}
+                    pickLabel="Pick this"
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -453,7 +475,7 @@ function CommentRow({ comment, approval, avatar, postId, onChange }: CommentRowP
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void generate()}
+              onClick={() => void generate(false)}
               disabled={generating}
               className="text-xs px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:bg-gray-300 inline-flex items-center gap-1.5"
             >
@@ -463,9 +485,9 @@ function CommentRow({ comment, approval, avatar, postId, onChange }: CommentRowP
                   className="inline-block w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin"
                 />
               )}
-              <span>{generating ? "Generating 5…" : "Generate AI reply"}</span>
+              <span>{generating ? "Generating…" : "Generate AI reply"}</span>
             </button>
-            <span className="text-[11px] text-gray-500">5 lensed candidates, ~10-20s</span>
+            <span className="text-[11px] text-gray-500">~5s · grounded on post context</span>
           </div>
         )}
 

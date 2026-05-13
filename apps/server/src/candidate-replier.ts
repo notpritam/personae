@@ -134,6 +134,33 @@ async function runOne(prompt: string, exec: ExecFn): Promise<{ text: string; err
   }
 }
 
+// Single-candidate path for comment replies. Comments don't need the
+// 5-lens spread — they're short, public, and reply volume is high. We
+// run one claude call with no lens steering; the prompt's voice rules +
+// human-voice research + post context do the work.
+export async function generateOneCandidate(opts: GenerateCandidatesOpts): Promise<ReplyCandidate> {
+  const exec = opts.exec ?? defaultExec;
+  const prompt = await buildReplyPrompt({
+    avatarName: opts.avatarName,
+    ...(opts.personId !== undefined ? { personId: opts.personId } : {}),
+    ...(opts.session !== undefined ? { session: opts.session } : {}),
+    ...(opts.postContext !== undefined ? { postContext: opts.postContext } : {}),
+  });
+  const { text: rawText, error } = await runOne(prompt, exec);
+  if (error !== undefined || rawText.length === 0) {
+    const candidate: ReplyCandidate = { lens: "direct", text: rawText, prompt };
+    if (error !== undefined) candidate.error = error;
+    return candidate;
+  }
+  const messages = parseBurstMessages(rawText);
+  const text = messages.join("\n\n");
+  // Use "direct" as the lens label since there's no real lens — it's just
+  // claude's first-instinct reply respecting all grounding.
+  const candidate: ReplyCandidate = { lens: "direct", text, prompt };
+  if (messages.length > 1) candidate.messages = messages;
+  return candidate;
+}
+
 export async function generateCandidates(opts: GenerateCandidatesOpts): Promise<ReplyCandidate[]> {
   const exec = opts.exec ?? defaultExec;
   // Build all 5 prompts first (each needs its own lens block) — buildReplyPrompt

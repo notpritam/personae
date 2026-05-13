@@ -737,9 +737,10 @@ export const api = {
     name: string,
     postId: string,
     commentId: string,
+    opts: { force?: boolean } = {},
   ): Promise<{ ok: true; row: ApprovalRow; reused?: boolean }> =>
     req(
-      `/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/generate-reply`,
+      `/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/generate-reply${opts.force === true ? "?force=1" : ""}`,
       { method: "POST" },
     ),
   // All approvals tied to a single post (kind=comment_reply only). Used by

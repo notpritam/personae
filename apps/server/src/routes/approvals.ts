@@ -24,6 +24,7 @@ import {
   markApprovalPicked,
   readChatTail,
   readProfile,
+  recordCommentReply,
   resolveIdentity,
   type ApprovalRow,
 } from "@personae/persona";
@@ -103,11 +104,20 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
 
       if (row.kind === "comment_reply") {
         if (row.post_id && row.comment_id) {
+          const repliedAt = new Date().toISOString();
+          // Persist the reply onto comments.jsonl so the per-post file is
+          // a complete audit log (their comment + our reply + when).
+          await recordCommentReply(name, row.platform, row.post_id, row.comment_id, {
+            text: picked.text,
+            approval_id: row.id,
+            repliedAt,
+            ...(messages.length > 1 ? { messages } : {}),
+          });
           const db = getIdentityDb();
           if (db) {
             db.prepare(
               `UPDATE comment_index SET status='replied', replied_at=?, approval_id=? WHERE comment_id=?`,
-            ).run(new Date().toISOString(), row.id, row.comment_id);
+            ).run(repliedAt, row.id, row.comment_id);
             db.prepare(`UPDATE post_index SET replied_count = replied_count + 1 WHERE post_id = ?`).run(
               row.post_id,
             );

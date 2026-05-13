@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { atomicWrite } from "./atomic-write.js";
-import { postCommentsPath } from "./workspace.js";
+import { personCommentsPath, postCommentsPath } from "./workspace.js";
 
 export type CommentStatus = "pending" | "replied" | "dismissed" | "skipped" | "stale";
 
@@ -30,6 +30,17 @@ export interface ScrapedComment {
   first_seen_at: string;
   last_seen_at: string;
   status: CommentStatus;
+  /** Our outbound reply (when the operator has picked one). Stored on the
+   *  comment row itself so comments.jsonl is a self-contained audit log
+   *  per post — operator can grep one file and see what was said + what
+   *  we replied + when. */
+  our_reply?: {
+    text: string;
+    replied_at: string;
+    approval_id: string;
+    /** Multi-message bursts — when split into multiple sends. */
+    messages?: string[];
+  };
 }
 
 export function computeCommentId(input: { handle: string; utime: number; text: string }): string {
@@ -119,4 +130,97 @@ export async function upsertComments(
   await mkdir(dirname(path), { recursive: true });
   await atomicWrite(path, all.map((c) => JSON.stringify(c)).join("\n") + (all.length > 0 ? "\n" : ""));
   return { created, updated, all };
+}
+
+/**
+ * Mirror a list of comments into each commenter's per-person
+ * people/<id>/comments.jsonl so the fan profile carries an audit of
+ * everything they've said + how we replied. Dedups by comment_id. Only
+ * comments with a resolved person_id are mirrored.
+ */
+export async function syncCommentsToPersonFiles(
+  avatarName: string,
+  comments: ScrapedComment[],
+): Promise<void> {
+  // Group by person_id
+  const byPerson = new Map<string, ScrapedComment[]>();
+  for (const c of comments) {
+    if (c.person_id === undefined || c.person_id === null) continue;
+    const arr = byPerson.get(c.person_id) ?? [];
+    arr.push(c);
+    byPerson.set(c.person_id, arr);
+  }
+  for (const [personId, incoming] of byPerson) {
+    const path = personCommentsPath(avatarName, personId);
+    await mkdir(dirname(path), { recursive: true });
+    const existing = existsSync(path) ? await readFile(path, "utf8") : "";
+    const byId = new Map<string, ScrapedComment>();
+    for (const line of existing.split("\n")) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const c = JSON.parse(trimmed) as ScrapedComment;
+        byId.set(c.comment_id, c);
+      } catch {
+        // skip corrupt
+      }
+    }
+    for (const inc of incoming) {
+      const prev = byId.get(inc.comment_id);
+      // Preserve our_reply if the per-person file already has one — scrape
+      // refresh from posts/ should never wipe an operator-recorded reply.
+      byId.set(inc.comment_id, prev?.our_reply ? { ...inc, our_reply: prev.our_reply } : inc);
+    }
+    const all = Array.from(byId.values()).sort((a, b) => a.utime - b.utime);
+    await atomicWrite(path, all.map((c) => JSON.stringify(c)).join("\n") + (all.length > 0 ? "\n" : ""));
+  }
+}
+
+/**
+ * Attach an operator reply to a specific comment in comments.jsonl and flip
+ * its status to "replied". Idempotent — calling with the same comment_id
+ * just overwrites our_reply.
+ *
+ * Comments.jsonl now carries the full audit trail: who said what, when, and
+ * what we replied. The operator can `cat posts/<id>/comments.jsonl | jq` and
+ * see the entire conversation per-post in one file.
+ */
+export async function recordCommentReply(
+  avatarName: string,
+  platform: string,
+  postId: string,
+  commentId: string,
+  reply: {
+    text: string;
+    approval_id: string;
+    messages?: string[];
+    repliedAt?: string;
+  },
+): Promise<ScrapedComment | null> {
+  const all = await readComments(avatarName, platform, postId);
+  const idx = all.findIndex((c) => c.comment_id === commentId);
+  if (idx === -1) return null;
+  const repliedAt = reply.repliedAt ?? new Date().toISOString();
+  const updated: ScrapedComment = {
+    ...all[idx]!,
+    status: "replied",
+    our_reply: {
+      text: reply.text,
+      replied_at: repliedAt,
+      approval_id: reply.approval_id,
+      ...(reply.messages !== undefined ? { messages: reply.messages } : {}),
+    },
+  };
+  all[idx] = updated;
+  const path = postCommentsPath(avatarName, platform, postId);
+  await mkdir(dirname(path), { recursive: true });
+  await atomicWrite(path, all.map((c) => JSON.stringify(c)).join("\n") + (all.length > 0 ? "\n" : ""));
+
+  // Mirror the reply into the commenter's per-fan comments.jsonl so the fan
+  // record carries the conversation. Skipped when the comment isn't linked
+  // to a known person — rare since the scrape pipeline always creates one.
+  if (updated.person_id !== undefined && updated.person_id !== null) {
+    await syncCommentsToPersonFiles(avatarName, [updated]);
+  }
+  return updated;
 }

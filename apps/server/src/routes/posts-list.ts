@@ -8,6 +8,7 @@
 
 import { Hono } from "hono";
 import {
+  dismissApproval,
   enqueueApproval,
   getIdentityDb,
   hasPendingForHandle,
@@ -20,7 +21,7 @@ import {
   type ApprovalRow,
   type ScrapedComment,
 } from "@personae/persona";
-import { generateCandidates } from "../candidate-replier.js";
+import { generateOneCandidate } from "../candidate-replier.js";
 
 export const postsList = new Hono<{ Variables: { avatarName: string } }>();
 
@@ -261,16 +262,23 @@ postsList.post("/:post_id/comments/:comment_id/generate-reply", async (c) => {
 
   // De-dupe — if there's already a pending approval for THIS specific
   // comment on this post, return it instead of re-burning claude calls.
+  // The Regenerate button passes ?force=1 which dismisses the pending
+  // row first, guaranteeing a fresh suggestion on the next call.
+  const force = c.req.query("force") === "1";
   const existingApprovals = await listApprovals(name, { all: false });
   const existing = existingApprovals.find(
     (r: ApprovalRow) => r.kind === "comment_reply" && r.post_id === postId && r.comment_id === commentId,
   );
-  if (existing) return c.json({ ok: true, row: existing, reused: true });
+  if (existing && !force) return c.json({ ok: true, row: existing, reused: true });
+  if (existing && force) await dismissApproval(name, existing.id);
 
   const meta = await readPostMetadata(name, "instagram", postId);
   const contextMd = await readPostContext(name, "instagram", postId);
 
-  const candidates = await generateCandidates({
+  // Single-candidate path. Comments are short + high-volume; 5 lenses are
+  // overkill. One claude call grounded on persona + voice + post context.
+  // If the operator wants a different angle they can hit Regenerate.
+  const candidate = await generateOneCandidate({
     avatarName: name,
     ...(target.person_id !== undefined && target.person_id !== null ? { personId: target.person_id } : {}),
     session: [{ role: "user", text: target.text }],
@@ -286,6 +294,7 @@ postsList.post("/:post_id/comments/:comment_id/generate-reply", async (c) => {
         }
       : {}),
   });
+  const candidates = [candidate];
 
   const row = await enqueueApproval(name, {
     kind: "comment_reply",

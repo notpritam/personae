@@ -120,6 +120,10 @@ export function personControlsPath(avatarName: string, personId: string): string
   return join(personDir(avatarName, personId), "controls.json");
 }
 
+export function personCommentsPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "comments.jsonl");
+}
+
 export function avatarLearnedRulesPath(avatarName: string): string {
   return join(avatarDir(avatarName), "learned_rules.md");
 }

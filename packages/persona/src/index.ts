@@ -68,6 +68,8 @@ export { parseFacts, renderFacts, FACT_BANLIST } from "./facts.js";
 export {
   computeCommentId,
   readComments,
+  recordCommentReply,
+  syncCommentsToPersonFiles,
   upsertComments,
   type ScrapedComment,
   type CommentStatus,

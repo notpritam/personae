@@ -41,6 +41,7 @@ import {
   hasPendingForHandle,
   readProfile,
   resolveIdentity,
+  syncCommentsToPersonFiles,
   upsertComments,
   upsertPost,
   upsertProfile,
@@ -404,6 +405,15 @@ async function main(): Promise<void> {
             );
 
             const result = await upsertComments(paired, platform, meta.post_id, enriched);
+
+            // Mirror every just-written comment into each commenter's
+            // per-fan people/<id>/comments.jsonl. Operator can audit one
+            // fan's comments across every post by reading one file.
+            await syncCommentsToPersonFiles(paired, result.all).catch((e) =>
+              warn("comments.sync_person_failed", {
+                err: String(e instanceof Error ? e.message : e),
+              }),
+            );
 
             if (db) {
               const insertStmt = db.prepare(
