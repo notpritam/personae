@@ -1,7 +1,8 @@
 // apps/web/src/routes/content.tsx
-// Content surface — cross-platform composer / library / files / memory / timeline
+// Content surface — cross-platform composer / image library / raw markdown files
 // with ?tab= deep-linking and a visual platform filter (real filtering ships in
-// Phase 8 once the underlying components accept a platform prop).
+// Phase 8 once the underlying components accept a platform prop). Memory and
+// Timeline used to live as tabs here; Phase 7.5 promoted them to top-level routes.
 
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -10,19 +11,15 @@ import { useConnectors } from "../hooks/use-connectors.js";
 import { PlatformFilter } from "../components/platform-filter.js";
 import { PostComposer } from "../components/post-composer.js";
 import { ImageLibrary } from "../components/image-library.js";
-import { MemorySection } from "../components/memory-section.js";
-import { TimelineSection } from "../components/timeline-section.js";
 import { StatePanel } from "../components/state-panel.js";
 import { api, type AvatarBundle, type Platform } from "../lib/api.js";
 
-type TabId = "posts" | "images" | "files" | "memory" | "timeline";
+type TabId = "posts" | "images" | "files";
 
 const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
   { id: "posts", label: "Posts" },
   { id: "images", label: "Images" },
   { id: "files", label: "Files" },
-  { id: "memory", label: "Memory" },
-  { id: "timeline", label: "Timeline" },
 ];
 
 const VALID_TABS = new Set<string>(TABS.map((t) => t.id));
@@ -90,7 +87,7 @@ export function Content(): ReactElement {
       <header className="mb-6">
         <h1 className="text-2xl font-semibold">Content</h1>
         <p className="text-sm text-gray-600">
-          Compose, schedule, and curate posts, images, memory and timeline for @{selectedAvatar}.
+          Compose posts, manage the image library, and edit raw persona files for @{selectedAvatar}.
         </p>
       </header>
 
@@ -130,8 +127,6 @@ export function Content(): ReactElement {
             onUpdate={setBundle}
           />
         )}
-        {activeTab === "memory" && <MemorySection avatarName={selectedAvatar} />}
-        {activeTab === "timeline" && <TimelineSection avatarName={selectedAvatar} />}
       </div>
     </div>
   );

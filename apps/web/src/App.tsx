@@ -9,6 +9,9 @@ import { ComingSoon } from "./components/coming-soon.js";
 import { Onboarding } from "./routes/onboarding.js";
 import { AvatarWizard } from "./routes/avatar-wizard.js";
 import { Home } from "./routes/home.js";
+import { Timeline } from "./routes/timeline.js";
+import { Memory } from "./routes/memory.js";
+import { Family } from "./routes/family.js";
 import { Inbox } from "./routes/inbox.js";
 import { Approvals } from "./routes/approvals.js";
 import { Content } from "./routes/content.js";
@@ -22,6 +25,9 @@ export function App(): ReactElement {
       <Route path="/avatars/new" element={<AvatarWizard />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<Home />} />
+        <Route path="/timeline" element={<Timeline />} />
+        <Route path="/memory" element={<Memory />} />
+        <Route path="/family" element={<Family />} />
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/content" element={<Content />} />

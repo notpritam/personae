@@ -6,7 +6,7 @@
 ## Contents
 
 - `app-shell.tsx` — Authenticated layout shell. Loads the avatar list once, owns global selected-persona state, renders the `Sidebar` plus the routed `<Outlet />`. Child routes consume context via `useAppShell()`.
-- `sidebar.tsx` — Fixed-width left rail with `PersonaSwitcher`, live nav, disabled stubs, and a pinned Settings link. Polls the per-avatar approvals queue for the badge count.
+- `sidebar.tsx` — Fixed-width left rail with `PersonaSwitcher`, live nav grouped by section (Life / Output / Comms / Platforms), disabled stubs, and a pinned Settings link. Polls the per-avatar approvals queue for the badge count.
 - `persona-switcher.tsx` — Avatar dropdown anchored in the sidebar header; "+ Create new persona" footer routes to the wizard.
 - `sidebar-nav-item.tsx` — Single sidebar row: `NavLink` with active styling, optional trailing badge, or disabled "Coming soon" tooltip variant.
 - `coming-soon.tsx` — Generic placeholder for routes whose feature ships in a later phase (Notifications, Insights, etc.).

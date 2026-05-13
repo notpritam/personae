@@ -1,9 +1,10 @@
 // apps/web/src/components/sidebar.tsx
-// Fixed-width left rail with persona switcher, live nav, disabled stubs, and
-// a Settings link pinned to the bottom. Approvals badge polls the per-avatar
-// approvals queue (treats 404/empty as 0).
+// Fixed-width left rail with persona switcher, live nav grouped by section
+// (Life / Output / Comms / Platforms), disabled stubs, and a Settings link
+// pinned to the bottom. Approvals badge polls the per-avatar approvals queue
+// (treats 404/empty as 0).
 
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import type { AvatarSummary } from "../lib/api.js";
 import { PersonaSwitcher } from "./persona-switcher.js";
 import { SidebarNavItem } from "./sidebar-nav-item.js";
@@ -37,7 +38,16 @@ export function Sidebar({
         <PersonaSwitcher avatars={avatars} selected={selected} onSelect={onSelect} />
       </div>
       <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
+        <SectionLabel>Life</SectionLabel>
         <SidebarNavItem to="/" icon={<HomeIcon />} label="Home" />
+        <SidebarNavItem to="/timeline" icon={<TimelineIcon />} label="Timeline" />
+        <SidebarNavItem to="/memory" icon={<MemoryIcon />} label="Memory" />
+        <SidebarNavItem to="/family" icon={<FamilyIcon />} label="Family" />
+
+        <SectionLabel>Output</SectionLabel>
+        <SidebarNavItem to="/content" icon={<GridIcon />} label="Content" />
+
+        <SectionLabel>Comms</SectionLabel>
         <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" />
         <SidebarNavItem
           to="/approvals"
@@ -51,8 +61,10 @@ export function Sidebar({
             ) : undefined
           }
         />
-        <SidebarNavItem to="/content" icon={<GridIcon />} label="Content" />
+
+        <SectionLabel>Platforms</SectionLabel>
         <SidebarNavItem to="/connections" icon={<PlugIcon />} label="Connections" />
+
         <div className="my-2 border-t border-gray-100" />
         <SidebarNavItem to="/notifications" icon={<BellIcon />} label="Notifications" disabled />
         <SidebarNavItem to="/insights" icon={<ChartIcon />} label="Insights" disabled />
@@ -61,6 +73,12 @@ export function Sidebar({
         <SidebarNavItem to="/settings" icon={<GearIcon />} label="Settings" />
       </div>
     </aside>
+  );
+}
+
+function SectionLabel({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <div className="text-xs font-medium text-gray-400 uppercase tracking-wide px-3 pt-3 pb-1">{children}</div>
   );
 }
 
@@ -151,6 +169,37 @@ function GearIcon(): ReactElement {
     <svg {...SVG_PROPS}>
       <circle cx="12" cy="12" r="3" />
       <path d="M19 12c0 .6-.06 1.2-.18 1.75l2 1.55-2 3.46-2.36-.94a7 7 0 0 1-3 1.74L13 22h-4l-.46-2.44a7 7 0 0 1-3-1.74l-2.36.94-2-3.46 2-1.55A7.6 7.6 0 0 1 3 12c0-.6.06-1.2.18-1.75l-2-1.55 2-3.46 2.36.94a7 7 0 0 1 3-1.74L9 2h4l.46 2.44a7 7 0 0 1 3 1.74l2.36-.94 2 3.46-2 1.55c.12.55.18 1.15.18 1.75Z" />
+    </svg>
+  );
+}
+
+function TimelineIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+function MemoryIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M6 4h10a2 2 0 0 1 2 2v14H8a2 2 0 0 1-2-2V4Z" />
+      <path d="M6 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2" />
+      <path d="M9 8h6" />
+      <path d="M9 12h6" />
+    </svg>
+  );
+}
+
+function FamilyIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <circle cx="9" cy="8" r="3" />
+      <circle cx="17" cy="9.5" r="2.2" />
+      <path d="M3 19c0-3 2.7-5.5 6-5.5s6 2.5 6 5.5" />
+      <path d="M14.5 19c0-2.2 1.7-4 4-4 1 0 1.9.3 2.5.8" />
     </svg>
   );
 }
