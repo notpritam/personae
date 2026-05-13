@@ -124,3 +124,19 @@ export function startIdleAlarm(): void {
   void chrome.alarms.create(THREAD_TAB_IDLE_ALARM, { periodInMinutes: IDLE_CHECK_INTERVAL_MIN });
   log.info("thread-tab-manager: idle alarm scheduled", { periodInMinutes: IDLE_CHECK_INTERVAL_MIN });
 }
+
+export function listWorkerTabs(): Array<{ tabId: number; sender_name: string }> {
+  const out: Array<{ tabId: number; sender_name: string }> = [];
+  for (const rec of bySender.values()) {
+    out.push({ tabId: rec.tabId, sender_name: rec.sender_name });
+  }
+  return out;
+}
+
+export async function closeWorkerTab(tabId: number): Promise<void> {
+  try {
+    await chrome.tabs.remove(tabId);
+  } catch {
+    // already gone — onRemoved will clean maps
+  }
+}

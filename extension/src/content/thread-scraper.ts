@@ -30,6 +30,20 @@ export interface ThreadMessagesPayload {
   messages: ThreadMessage[];
 }
 
+// Top-level so EVERY worker tab installs the listener regardless of whether
+// the scraper is currently ticking. The validator can poke even a recently-
+// loaded tab and get an immediate answer from scrapeHeader().
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.kind !== "verify_open_thread") return false;
+  try {
+    const header = scrapeHeader();
+    sendResponse({ open_participant_name: header?.participant_name ?? null });
+  } catch {
+    sendResponse({ open_participant_name: null });
+  }
+  return true;
+});
+
 function readClaimFromHash(): string | null {
   const hash = location.hash || "";
   const m = /(?:^|&|#)personae-claim=([^&]+)/.exec(hash);

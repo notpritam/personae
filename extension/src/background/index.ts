@@ -14,7 +14,10 @@ import {
   maybeCloseIdle,
   startIdleAlarm,
   THREAD_TAB_IDLE_ALARM,
+  listWorkerTabs,
+  closeWorkerTab,
 } from "./thread-tab-manager.js";
+import { startTabValidator, TAB_VALIDATOR_ALARM, runValidationPass } from "./services/tab-validator.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
@@ -41,6 +44,7 @@ async function boot(): Promise<void> {
       log.info("background: ws connected — opening BS tabs");
       void openBusinessSuiteTabs();
       startIdleAlarm();
+      startTabValidator({ listWorkerTabs, closeWorkerTab });
     }
   });
   client.start();
@@ -148,6 +152,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     void ensureConnected();
   } else if (alarm.name === THREAD_TAB_IDLE_ALARM) {
     void maybeCloseIdle();
+  } else if (alarm.name === TAB_VALIDATOR_ALARM) {
+    void runValidationPass();
   }
 });
 
