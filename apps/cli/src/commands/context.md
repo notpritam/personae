@@ -9,3 +9,4 @@ Individual CLI command handlers. Each exports a function the commander router in
 
 - `extension-pair.ts` — print/rotate extension shared secret
 - `extension-status.ts` — query server for extension connection state
+- `reply.ts` — POST an outbound DM reply via `POST /avatars/:name/dm/:platform/send`

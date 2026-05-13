@@ -19,6 +19,7 @@ import { state } from "./routes/state.js";
 import { assets } from "./routes/assets.js";
 import { avatarPosts, allPosts } from "./routes/posts.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
+import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
 import { OutboundQueue } from "./ws/outbound-queue.js";
 import { extensionSecretPath } from "@personae/persona";
@@ -71,6 +72,14 @@ async function main(): Promise<void> {
     connected: bridge?.isConnected() ?? false,
     paired_avatar: paired ?? null,
   }));
+
+  mountDmSend(app, {
+    pushOutbound: (m) => {
+      if (bridge) bridge.pushOutbound(m);
+      else if (paired) outboundQueue.enqueue(paired, m);
+      else warn("dm.send.no_extension_config", {});
+    },
+  });
 
   app.route("/health", health);
   app.route("/config", configRoute);
