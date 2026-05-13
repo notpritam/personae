@@ -16,6 +16,7 @@ export interface ThreadMessage {
   via: Platform;
   draft_id?: string;
   message_id?: string;
+  image_url?: string;
 }
 
 export interface ThreadStatePatch {
@@ -98,6 +99,7 @@ export async function appendMessage(
     via: msg.via ?? platform,
     ...(msg.draft_id !== undefined ? { draft_id: msg.draft_id } : {}),
     ...(msg.message_id !== undefined ? { message_id: msg.message_id } : {}),
+    ...(msg.image_url !== undefined ? { image_url: msg.image_url } : {}),
   };
   await writeChat(avatarName, platform, handle, [...all, finalMsg]);
   const current = await readPlatformState(avatarName, platform, handle);
@@ -110,6 +112,13 @@ export async function appendMessage(
   };
   await writePlatformState(avatarName, platform, handle, next);
   return finalMsg;
+}
+
+export async function countMessages(avatarName: string, platform: Platform, handle: string): Promise<number> {
+  const path = platformChatPath(avatarName, platform, handle);
+  if (!existsSync(path)) return 0;
+  const raw = await readFile(path, "utf8");
+  return raw.split("\n").filter((l) => l.length > 0).length;
 }
 
 export async function readChatTail(

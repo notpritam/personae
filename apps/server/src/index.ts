@@ -24,7 +24,9 @@ import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
 import { OutboundQueue } from "./ws/outbound-queue.js";
 import {
+  appendMessage,
   appendThreadMessages,
+  countMessages,
   createPerson,
   extensionSecretPath,
   readProfile,
@@ -134,25 +136,40 @@ async function main(): Promise<void> {
           } catch (err) {
             warn("thread_messages.append_failed", { thread_key: m.thread_key, err: String(err) });
           }
-          // Fan pipeline: ensure a person record exists for this sender, then
-          // upsert profile with the latest scraped name / avatar / preview.
-          // msg_count here is approximate (existing+incoming); step 3 will
-          // recompute it from the canonical chat.jsonl post-mirror.
+          // Fan pipeline: ensure a person record exists for this sender, mirror
+          // every scraped bubble into the canonical platforms/<p>/<h>/chat.jsonl
+          // (appendMessage dedups on message_id), then upsert profile with an
+          // accurate msg_count read back from the chat file.
           try {
             let personId = await resolveIdentity(paired, platform, m.thread_key);
             if (personId === null) {
               personId = await createPerson(paired, platform, m.thread_key);
               info("fan.created", { platform, handle: m.thread_key, person_id: personId });
             }
-            const existingProfile = await readProfile(paired, personId);
-            const approxCount = (existingProfile?.msg_count ?? 0) + m.messages.length;
+            // Scraper only has section-level ts_label like "15:38" — not an
+            // ISO timestamp. Use scrape time (now) as the best signal we have
+            // for ordering; per-bubble fidelity will improve when the scraper
+            // resolves precise timestamps.
+            const scrapeTs = new Date().toISOString();
+            for (const msg of m.messages) {
+              await appendMessage(paired, platform, m.thread_key, {
+                ts: scrapeTs,
+                dir: msg.dir,
+                text: msg.text,
+                message_id: msg.message_id,
+                ...(msg.image_url !== undefined ? { image_url: msg.image_url } : {}),
+              });
+            }
+            const accurateCount = await countMessages(paired, platform, m.thread_key);
             const last = m.messages.at(-1);
+            const existingProfile = await readProfile(paired, personId);
+            const lastPreview = last?.text ?? existingProfile?.last_preview;
             await upsertProfile(paired, personId, {
               display_name: m.participant_name,
               ...(m.participant_avatar_url !== undefined ? { avatar_url: m.participant_avatar_url } : {}),
-              last_seen_ts: new Date().toISOString(),
-              msg_count: approxCount,
-              ...(last?.text !== undefined ? { last_preview: last.text } : {}),
+              last_seen_ts: scrapeTs,
+              msg_count: accurateCount,
+              ...(lastPreview !== undefined ? { last_preview: lastPreview } : {}),
             });
           } catch (err) {
             warn("fan.create_failed", {
