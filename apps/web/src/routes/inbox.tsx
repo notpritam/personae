@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useAppShell } from "../components/app-shell.js";
+import { Markdown } from "../components/markdown.js";
 import { api, type FanListEntry, type ScrapedThreadDoc, type ScrapedThreadMessage } from "../lib/api.js";
 
 function formatLastActivity(iso: string): string {
@@ -241,9 +242,9 @@ function ReadOnlyPane({ avatar, personId, tab }: ReadOnlyPaneProps): ReactElemen
       ) : body.trim().length === 0 ? (
         <div className="text-sm text-gray-500 italic">No AI findings yet.</div>
       ) : (
-        <pre className="text-xs font-mono whitespace-pre-wrap text-gray-800 bg-white p-3 border border-gray-200 rounded">
-          {body}
-        </pre>
+        <div className="bg-white p-4 border border-gray-200 rounded">
+          <Markdown body={body} />
+        </div>
       )}
     </div>
   );
