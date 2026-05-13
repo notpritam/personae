@@ -133,3 +133,7 @@ export function platformStatePath(avatarName: string, platform: string, handle: 
 export function mergedArchiveDir(avatarName: string, mergeStamp: string): string {
   return join(peopleDir(avatarName), "_merged", mergeStamp);
 }
+
+export function extensionSecretPath(): string {
+  return join(workspaceRoot(), "extension_secret");
+}
