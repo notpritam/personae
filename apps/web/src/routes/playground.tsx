@@ -4,6 +4,12 @@
 // lenses), click the best one + optionally write a remark explaining why.
 // Each pick logs to learnings.jsonl and fires the rule-proposer in the
 // background — new proposed rules show up under /rules for approval.
+//
+// Per-fan session persistence: switching fans preserves each fan's history,
+// drafted input, current candidates, remark draft, and prompt-drawer state.
+// Only the "Reset session" button on the active fan clears their entry.
+// Long-running claude calls also keep their loading state per-fan, so you
+// can start a generation, switch to another fan, come back and pick up.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useOutletContext } from "react-router-dom";
@@ -21,9 +27,32 @@ interface ShellContext {
 }
 
 interface ChatTurn extends PlaygroundTurn {
-  // Set on assistant turns that originated from a candidate pick.
   picked_lens?: LensName;
 }
+
+interface FanSession {
+  history: ChatTurn[];
+  input: string;
+  candidates: ReplyCandidate[];
+  showPromptFor: number | null;
+  remark: string;
+  pickingIndex: number | null;
+  loading: boolean;
+  error: string | null;
+  pickedToast: string | null;
+}
+
+const EMPTY_SESSION: FanSession = {
+  history: [],
+  input: "",
+  candidates: [],
+  showPromptFor: null,
+  remark: "",
+  pickingIndex: null,
+  loading: false,
+  error: null,
+  pickedToast: null,
+};
 
 const LENS_LABEL: Record<LensName, string> = {
   direct: "Direct",
@@ -55,15 +84,7 @@ export function Playground(): ReactElement {
   const [fans, setFans] = useState<FanListEntry[]>([]);
   const [selectedFan, setSelectedFan] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const [history, setHistory] = useState<ChatTurn[]>([]);
-  const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [candidates, setCandidates] = useState<ReplyCandidate[]>([]);
-  const [showPromptFor, setShowPromptFor] = useState<number | null>(null);
-  const [remark, setRemark] = useState("");
-  const [pickingIndex, setPickingIndex] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pickedToast, setPickedToast] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<Record<string, FanSession>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -77,19 +98,14 @@ export function Playground(): ReactElement {
       .catch(() => setFans([]));
   }, [selectedAvatar]);
 
-  useEffect(() => {
-    setHistory([]);
-    setCandidates([]);
-    setRemark("");
-    setShowPromptFor(null);
-    setError(null);
-    setPickedToast(null);
-  }, [selectedFan]);
+  const current: FanSession =
+    selectedFan !== null && sessions[selectedFan] !== undefined ? sessions[selectedFan]! : EMPTY_SESSION;
 
+  // Auto-scroll on session content changes for the current fan.
   useEffect(() => {
     const el = scrollRef.current;
     if (el !== null) el.scrollTop = el.scrollHeight;
-  }, [history, candidates, loading]);
+  }, [current.history, current.candidates, current.loading]);
 
   const activeFan = useMemo(() => fans.find((f) => f.person_id === selectedFan) ?? null, [fans, selectedFan]);
 
@@ -102,47 +118,67 @@ export function Playground(): ReactElement {
     });
   }, [fans, filter]);
 
+  // Patch a single fan's session. Functional updater so multiple in-flight
+  // patches compose safely.
+  const patchSession = useCallback(
+    (personId: string, patch: Partial<FanSession> | ((prev: FanSession) => Partial<FanSession>)): void => {
+      setSessions((prev) => {
+        const previousForFan = prev[personId] ?? EMPTY_SESSION;
+        const resolved = typeof patch === "function" ? patch(previousForFan) : patch;
+        return { ...prev, [personId]: { ...previousForFan, ...resolved } };
+      });
+    },
+    [],
+  );
+
   const generate = useCallback(async (): Promise<void> => {
     if (selectedAvatar === null || selectedFan === null) return;
-    const text = input.trim();
-    if (text.length === 0 || loading) return;
-    setInput("");
-    setRemark("");
-    setShowPromptFor(null);
-    setPickedToast(null);
-    setError(null);
+    const session = sessions[selectedFan] ?? EMPTY_SESSION;
+    const text = session.input.trim();
+    if (text.length === 0 || session.loading) return;
 
-    const nextHistory: ChatTurn[] = [...history, { role: "user", text }];
-    setHistory(nextHistory);
-    setCandidates([]);
-    setLoading(true);
+    const nextHistory: ChatTurn[] = [...session.history, { role: "user", text }];
+    patchSession(selectedFan, {
+      input: "",
+      remark: "",
+      showPromptFor: null,
+      pickedToast: null,
+      error: null,
+      history: nextHistory,
+      candidates: [],
+      loading: true,
+    });
+
     try {
       const result = await api.playgroundCandidates(
         selectedAvatar,
         selectedFan,
         nextHistory.map(({ role, text: t }) => ({ role, text: t })),
       );
-      setCandidates(result.candidates);
+      patchSession(selectedFan, { candidates: result.candidates, loading: false });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
+      patchSession(selectedFan, {
+        error: err instanceof Error ? err.message : String(err),
+        loading: false,
+      });
     }
-  }, [selectedAvatar, selectedFan, input, loading, history]);
+  }, [selectedAvatar, selectedFan, sessions, patchSession]);
 
   const pick = async (index: number): Promise<void> => {
     if (selectedAvatar === null || selectedFan === null) return;
-    if (pickingIndex !== null) return;
-    const chosen = candidates[index];
+    const session = sessions[selectedFan] ?? EMPTY_SESSION;
+    if (session.pickingIndex !== null) return;
+    const chosen = session.candidates[index];
     if (!chosen) return;
-    setPickingIndex(index);
+    patchSession(selectedFan, { pickingIndex: index });
+
     try {
-      const lastUserMessage = [...history].reverse().find((h) => h.role === "user")?.text;
+      const lastUserMessage = [...session.history].reverse().find((h) => h.role === "user")?.text;
       await api.playgroundPick(selectedAvatar, {
         person_id: selectedFan,
-        candidates,
+        candidates: session.candidates,
         picked_index: index,
-        remark: remark.trim(),
+        remark: session.remark.trim(),
         ...(lastUserMessage !== undefined ? { fan_message: lastUserMessage } : {}),
       });
       const assistantTurn: ChatTurn = {
@@ -150,43 +186,54 @@ export function Playground(): ReactElement {
         text: chosen.text,
         picked_lens: chosen.lens,
       };
-      setHistory((h) => [...h, assistantTurn]);
-      setCandidates([]);
-      setRemark("");
-      setShowPromptFor(null);
-      setPickedToast("Pick logged. Proposed rules will appear under /rules.");
+      patchSession(selectedFan, (prev) => ({
+        history: [...prev.history, assistantTurn],
+        candidates: [],
+        remark: "",
+        showPromptFor: null,
+        pickingIndex: null,
+        pickedToast: "Pick logged. Proposed rules will appear under /rules.",
+      }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPickingIndex(null);
+      patchSession(selectedFan, {
+        error: err instanceof Error ? err.message : String(err),
+        pickingIndex: null,
+      });
     }
   };
 
   const regenerate = (): void => {
-    // Re-fire candidate generation against the same input (the last user message).
-    if (selectedAvatar === null || selectedFan === null || history.length === 0 || loading) return;
-    setCandidates([]);
-    setLoading(true);
-    setShowPromptFor(null);
-    setError(null);
+    if (selectedAvatar === null || selectedFan === null) return;
+    const session = sessions[selectedFan] ?? EMPTY_SESSION;
+    if (session.history.length === 0 || session.loading) return;
+    patchSession(selectedFan, {
+      candidates: [],
+      loading: true,
+      showPromptFor: null,
+      error: null,
+    });
     void api
       .playgroundCandidates(
         selectedAvatar,
         selectedFan,
-        history.map(({ role, text }) => ({ role, text })),
+        session.history.map(({ role, text }) => ({ role, text })),
       )
-      .then((r) => setCandidates(r.candidates))
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoading(false));
+      .then((r) => patchSession(selectedFan, { candidates: r.candidates, loading: false }))
+      .catch((err) =>
+        patchSession(selectedFan, {
+          error: err instanceof Error ? err.message : String(err),
+          loading: false,
+        }),
+      );
   };
 
   const resetSession = (): void => {
-    setHistory([]);
-    setCandidates([]);
-    setRemark("");
-    setShowPromptFor(null);
-    setPickedToast(null);
-    setError(null);
+    if (selectedFan === null) return;
+    setSessions((prev) => {
+      const next = { ...prev };
+      delete next[selectedFan];
+      return next;
+    });
   };
 
   if (selectedAvatar === null) {
@@ -213,37 +260,58 @@ export function Playground(): ReactElement {
           {filteredFans.length === 0 && (
             <div className="p-4 text-xs text-gray-500 italic">No fans match.</div>
           )}
-          {filteredFans.map((f) => (
-            <button
-              key={f.person_id}
-              onClick={() => setSelectedFan(f.person_id)}
-              className={cn(
-                "w-full text-left px-4 py-3 border-b border-gray-100 flex gap-3 items-start transition-colors",
-                f.person_id === selectedFan ? "bg-blue-50" : "hover:bg-gray-50",
-              )}
-            >
-              {f.profile.avatar_url !== undefined ? (
-                <img
-                  src={f.profile.avatar_url}
-                  alt=""
-                  className="w-9 h-9 rounded-full flex-shrink-0 bg-gray-200 object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="w-9 h-9 rounded-full flex-shrink-0 bg-gradient-to-br from-gray-300 to-gray-400 flex items-center justify-center text-white text-sm font-medium">
-                  {(f.profile.display_name ?? "?").charAt(0).toUpperCase()}
+          {filteredFans.map((f) => {
+            const sessionForFan = sessions[f.person_id];
+            const hasSession =
+              sessionForFan !== undefined &&
+              (sessionForFan.history.length > 0 ||
+                sessionForFan.candidates.length > 0 ||
+                sessionForFan.input.length > 0);
+            const isLoading = sessionForFan?.loading === true;
+            return (
+              <button
+                key={f.person_id}
+                onClick={() => setSelectedFan(f.person_id)}
+                className={cn(
+                  "w-full text-left px-4 py-3 border-b border-gray-100 flex gap-3 items-start transition-colors",
+                  f.person_id === selectedFan ? "bg-blue-50" : "hover:bg-gray-50",
+                )}
+              >
+                {f.profile.avatar_url !== undefined ? (
+                  <img
+                    src={f.profile.avatar_url}
+                    alt=""
+                    className="w-9 h-9 rounded-full flex-shrink-0 bg-gray-200 object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full flex-shrink-0 bg-gradient-to-br from-gray-300 to-gray-400 flex items-center justify-center text-white text-sm font-medium">
+                    {(f.profile.display_name ?? "?").charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium text-gray-900 truncate flex items-center gap-1.5">
+                    <span className="truncate">{f.profile.display_name ?? f.person_id.slice(0, 12)}</span>
+                    {hasSession && (
+                      <span
+                        className="flex-shrink-0 w-1.5 h-1.5 rounded-full bg-blue-500"
+                        title="Has active playground session"
+                      />
+                    )}
+                    {isLoading && (
+                      <span
+                        className="flex-shrink-0 w-3 h-3 rounded-full border-2 border-gray-300 border-t-blue-600 animate-spin"
+                        title="Generating candidates"
+                      />
+                    )}
+                  </div>
+                  <div className="text-xs text-gray-500 truncate">
+                    {f.profile.msg_count ?? 0} msgs · {relativeTime(f.profile.last_seen_ts)} ago
+                  </div>
                 </div>
-              )}
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium text-gray-900 truncate">
-                  {f.profile.display_name ?? f.person_id.slice(0, 12)}
-                </div>
-                <div className="text-xs text-gray-500 truncate">
-                  {f.profile.msg_count ?? 0} msgs · {relativeTime(f.profile.last_seen_ts)} ago
-                </div>
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
       </aside>
 
@@ -265,7 +333,11 @@ export function Playground(): ReactElement {
               </div>
               <button
                 onClick={resetSession}
-                disabled={history.length === 0}
+                disabled={
+                  current.history.length === 0 &&
+                  current.candidates.length === 0 &&
+                  current.input.length === 0
+                }
                 className="text-xs text-gray-600 px-3 py-1.5 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Reset session
@@ -274,22 +346,22 @@ export function Playground(): ReactElement {
 
             <div ref={scrollRef} className="flex-1 overflow-y-auto">
               <div className="max-w-3xl mx-auto px-6 py-4 space-y-3">
-                {history.length === 0 && candidates.length === 0 && !loading && (
+                {current.history.length === 0 && current.candidates.length === 0 && !current.loading && (
                   <div className="text-sm text-gray-500 italic text-center mt-12">
                     Start by typing a message as {activeFan.profile.display_name ?? "this fan"}.
                   </div>
                 )}
-                {history.map((m, i) => (
+                {current.history.map((m, i) => (
                   <HistoryBubble key={i} turn={m} />
                 ))}
-                {loading && (
+                {current.loading && (
                   <div className="flex justify-start">
                     <div className="px-3 py-2 rounded-lg bg-gray-100 text-gray-500 text-sm italic">
                       Generating 5 candidates…
                     </div>
                   </div>
                 )}
-                {candidates.length > 0 && !loading && (
+                {current.candidates.length > 0 && !current.loading && selectedFan !== null && (
                   <div className="space-y-3 mt-4">
                     <div className="flex items-center justify-between">
                       <div className="text-xs font-semibold uppercase tracking-wide text-gray-500">
@@ -303,35 +375,39 @@ export function Playground(): ReactElement {
                       </button>
                     </div>
                     <textarea
-                      value={remark}
-                      onChange={(e) => setRemark(e.target.value)}
+                      value={current.remark}
+                      onChange={(e) => patchSession(selectedFan, { remark: e.target.value })}
                       placeholder="Optional: why are you about to pick what you pick? (e.g. 'too eager', 'wrong tone for this person')"
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm h-16 resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {candidates.map((c, i) => (
+                      {current.candidates.map((c, i) => (
                         <CandidateCard
                           key={i}
                           candidate={c}
                           index={i}
-                          showPrompt={showPromptFor === i}
-                          onTogglePrompt={() => setShowPromptFor(showPromptFor === i ? null : i)}
+                          showPrompt={current.showPromptFor === i}
+                          onTogglePrompt={() =>
+                            patchSession(selectedFan, {
+                              showPromptFor: current.showPromptFor === i ? null : i,
+                            })
+                          }
                           onPick={() => void pick(i)}
-                          picking={pickingIndex === i}
-                          disabled={pickingIndex !== null && pickingIndex !== i}
+                          picking={current.pickingIndex === i}
+                          disabled={current.pickingIndex !== null && current.pickingIndex !== i}
                         />
                       ))}
                     </div>
                   </div>
                 )}
-                {pickedToast !== null && (
+                {current.pickedToast !== null && (
                   <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2">
-                    {pickedToast}
+                    {current.pickedToast}
                   </div>
                 )}
-                {error !== null && (
+                {current.error !== null && (
                   <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">
-                    {error}
+                    {current.error}
                   </div>
                 )}
               </div>
@@ -343,25 +419,29 @@ export function Playground(): ReactElement {
                   className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   type="text"
                   placeholder={`Message as ${activeFan.profile.display_name ?? "them"}…`}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
+                  value={current.input}
+                  onChange={(e) => {
+                    if (selectedFan !== null) patchSession(selectedFan, { input: e.target.value });
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
                       e.preventDefault();
                       void generate();
                     }
                   }}
-                  disabled={loading || candidates.length > 0}
+                  disabled={current.loading || current.candidates.length > 0}
                 />
                 <button
                   onClick={() => void generate()}
-                  disabled={loading || input.trim().length === 0 || candidates.length > 0}
+                  disabled={
+                    current.loading || current.input.trim().length === 0 || current.candidates.length > 0
+                  }
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
                 >
                   Generate 5
                 </button>
               </div>
-              {candidates.length > 0 && (
+              {current.candidates.length > 0 && (
                 <div className="text-[11px] text-gray-500 text-center mt-2 max-w-3xl mx-auto">
                   Pick a card above to send the reply and log the training event — then you can send the next
                   message.
