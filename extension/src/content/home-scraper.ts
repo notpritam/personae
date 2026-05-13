@@ -48,9 +48,26 @@ export interface HomeSnapshot {
   recent_posts: HomeRecentPost[];
 }
 
+function extensionContextAlive(): boolean {
+  try {
+    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export function startHomeScraper(widget?: StatusWidget): () => void {
   log.info("home-scraper: started");
+  let id: ReturnType<typeof setInterval> | null = null;
   const tick = (): void => {
+    if (!extensionContextAlive()) {
+      if (id !== null) {
+        clearInterval(id);
+        id = null;
+      }
+      log.warn("home-scraper: extension context invalidated — stopped (reload this tab)");
+      return;
+    }
     try {
       const snap = scrapeHome();
       if (snap === null) {
@@ -74,10 +91,10 @@ export function startHomeScraper(widget?: StatusWidget): () => void {
     }
   };
   const first = setTimeout(tick, FIRST_SCRAPE_DELAY_MS);
-  const id = setInterval(tick, SCRAPE_INTERVAL_MS);
+  id = setInterval(tick, SCRAPE_INTERVAL_MS);
   return (): void => {
     clearTimeout(first);
-    clearInterval(id);
+    if (id !== null) clearInterval(id);
   };
 }
 

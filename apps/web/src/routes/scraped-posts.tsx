@@ -4,7 +4,7 @@
 // Click → /scraped-posts/:id (post detail w/ context.md editor, comments
 // list once P2 lands).
 
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { Link } from "react-router-dom";
 import { useAppShell } from "../components/app-shell.js";
 import { api, type ScrapedPostRow } from "../lib/api.js";
@@ -64,7 +64,22 @@ export function ScrapedPosts(): ReactElement {
         .listScrapedPosts(selectedAvatar)
         .then((list) => {
           if (cancelled) return;
-          setPosts(list);
+          // Equality check to skip re-renders when nothing actually changed.
+          setPosts((prev) => {
+            if (prev.length !== list.length) return list;
+            for (let i = 0; i < prev.length; i++) {
+              const p = prev[i]!;
+              const n = list[i]!;
+              if (p.post_id !== n.post_id) return list;
+              if (p.last_scraped_at !== n.last_scraped_at) return list;
+              if (p.likes_count !== n.likes_count) return list;
+              if (p.comments_count !== n.comments_count) return list;
+              if (p.pending_count !== n.pending_count) return list;
+              if (p.archived !== n.archived) return list;
+              if (p.has_operator_context !== n.has_operator_context) return list;
+            }
+            return prev;
+          });
           setLoaded(true);
         })
         .catch(() => {
@@ -73,11 +88,24 @@ export function ScrapedPosts(): ReactElement {
         });
     };
     fetchOnce();
-    const id = setInterval(fetchOnce, 30_000);
+    // 10s — faster than the 30min crawler cadence so a Refresh inbox click
+    // surfaces results within one tick. Equality check above keeps the
+    // re-render free when nothing changed.
+    const id = setInterval(fetchOnce, 10_000);
     return (): void => {
       cancelled = true;
       clearInterval(id);
     };
+  }, [selectedAvatar]);
+
+  // Imperatively refetch — used after the Refresh inbox button lands so we
+  // don't wait a full 10s tick to see the new posts.
+  const refetch = useCallback((): void => {
+    if (selectedAvatar === null) return;
+    void api
+      .listScrapedPosts(selectedAvatar)
+      .then((list) => setPosts(list))
+      .catch(() => {});
   }, [selectedAvatar]);
 
   const filtered = useMemo(() => {
@@ -126,6 +154,12 @@ export function ScrapedPosts(): ReactElement {
                 setRefreshErr(null);
                 try {
                   await api.refreshAllScrapedPosts(selectedAvatar);
+                  // Poll the list a few times over the next ~15s so the new
+                  // posts surface as soon as the extension finishes its
+                  // sequential click loop (3-5s per post).
+                  for (let i = 1; i <= 4; i++) {
+                    setTimeout(refetch, i * 4_000);
+                  }
                 } catch (e) {
                   setRefreshErr(e instanceof Error ? e.message : String(e));
                 } finally {

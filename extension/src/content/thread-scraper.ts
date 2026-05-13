@@ -335,6 +335,17 @@ export interface ThreadScraperHandle {
   triggerTick: () => void;
 }
 
+// Same as the version in business-suite.ts — duplicated here so a tab that
+// orphaned its content script can self-cancel without importing from a
+// neighbouring module (every file is independently invalidated).
+function extensionContextAlive(): boolean {
+  try {
+    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
   log.info("thread-scraper: started");
   let interval: ReturnType<typeof setInterval> | null = null;
@@ -371,6 +382,18 @@ export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
     widget?.recordActivity("detail_ready", sender_name);
 
     const tick = async (): Promise<void> => {
+      // Bail silently if the SW is gone — the tab needs to be reloaded by
+      // the operator. Without this, we spam the console every 10s with
+      // "Extension context invalidated" until the tab is closed.
+      if (!extensionContextAlive()) {
+        if (interval !== null) {
+          clearInterval(interval);
+          interval = null;
+        }
+        cancelled = true;
+        log.warn("thread-scraper: extension context invalidated — stopped (reload this tab)");
+        return;
+      }
       try {
         const regionForScroll = document.querySelector<HTMLElement>(
           '[role="region"][aria-label*="Message list"]',

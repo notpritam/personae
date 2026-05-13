@@ -34,9 +34,26 @@ export interface InboxListScraperHandle {
   triggerTick: () => void;
 }
 
+function extensionContextAlive(): boolean {
+  try {
+    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export function startInboxListScraper(widget?: StatusWidget): InboxListScraperHandle {
   log.info("inbox-list-scraper: started");
+  let id: ReturnType<typeof setInterval> | null = null;
   const tick = (): void => {
+    if (!extensionContextAlive()) {
+      if (id !== null) {
+        clearInterval(id);
+        id = null;
+      }
+      log.warn("inbox-list-scraper: extension context invalidated — stopped (reload this tab)");
+      return;
+    }
     try {
       const snap = scrapeInboxList();
       if (snap === null) {
@@ -52,11 +69,11 @@ export function startInboxListScraper(widget?: StatusWidget): InboxListScraperHa
     }
   };
   const first = setTimeout(tick, FIRST_SCRAPE_DELAY_MS);
-  const id = setInterval(tick, SCRAPE_INTERVAL_MS);
+  id = setInterval(tick, SCRAPE_INTERVAL_MS);
   return {
     stop: (): void => {
       clearTimeout(first);
-      clearInterval(id);
+      if (id !== null) clearInterval(id);
     },
     triggerTick: tick,
   };

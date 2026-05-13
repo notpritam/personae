@@ -11,6 +11,17 @@ import { log } from "../shared/logger.js";
 import type { StatusWidget } from "./status-widget.js";
 import { scrapeCurrentPostDetail, waitForDetailView } from "./comment-scraper.js";
 
+// Self-test for orphaned content scripts (after extension reload, old tabs
+// hold a stale chrome.runtime). Each module duplicates this — they're
+// independently invalidated and can't import across the boundary safely.
+function extensionContextAlive(): boolean {
+  try {
+    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 // TEMP: 60s while we exercise the pipeline end-to-end. Will bump back to
 // the planned 30min once we've watched a full pass land cleanly.
 const SCRAPE_INTERVAL_MS = 60 * 1000;
@@ -220,6 +231,15 @@ export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void 
 
   const tick = async (): Promise<void> => {
     if (cancelled) return;
+    if (!extensionContextAlive()) {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+      cancelled = true;
+      log.warn("comments-monitor: extension context invalidated — stopped (reload this tab)");
+      return;
+    }
     try {
       const rows = scrapePostList();
       widget?.recordActivity("comments_post_list", `${rows.length} posts`);

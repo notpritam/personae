@@ -26,19 +26,52 @@ function bootWorker(widget: ReturnType<typeof mountStatusWidget>, sender_name: s
 
 const KEEPALIVE_PORT = "personae-keepalive";
 
+// True when the content script can still talk to its SW. When the extension
+// is reloaded/upgraded, old content scripts in already-open tabs are
+// orphaned — chrome.runtime.id becomes undefined and EVERY chrome.* call
+// throws "Extension context invalidated". Without this guard we'd spam the
+// console and burn CPU retrying every 500ms forever.
+function extensionContextAlive(): boolean {
+  try {
+    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+let keepaliveAbandoned = false;
+
 function openKeepalive(): void {
+  if (keepaliveAbandoned) return;
+  if (!extensionContextAlive()) {
+    log.warn("content: extension context invalidated — keepalive stopped (reload this tab)");
+    keepaliveAbandoned = true;
+    return;
+  }
   try {
     const port = chrome.runtime.connect({ name: KEEPALIVE_PORT });
     log.info("content: keepalive port opened", { href: location.href });
     port.onDisconnect.addListener(() => {
+      if (!extensionContextAlive()) {
+        log.warn("content: keepalive disconnected + context gone — stopped (reload this tab)");
+        keepaliveAbandoned = true;
+        return;
+      }
       log.warn("content: keepalive port disconnected — reconnecting in 500ms");
       setTimeout(openKeepalive, 500);
     });
   } catch (e) {
+    if (!extensionContextAlive()) {
+      log.warn("content: keepalive failed + context gone — stopped (reload this tab)");
+      keepaliveAbandoned = true;
+      return;
+    }
     log.warn("content: keepalive connect failed", e);
     setTimeout(openKeepalive, 1500);
   }
 }
+
+export { extensionContextAlive };
 
 openKeepalive();
 
