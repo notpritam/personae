@@ -387,6 +387,12 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/extract-facts`, {
       method: "POST",
     }),
+  refreshContext: (name: string, personId: string): Promise<{ length: number }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/refresh-context`, {
+      method: "POST",
+    }),
+  getFanContext: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/context`),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

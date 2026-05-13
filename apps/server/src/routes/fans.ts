@@ -14,6 +14,8 @@
 //   GET /:person_id/boundaries  -> { body: string }
 //   GET /:person_id/timeline    -> { body: string }
 //   POST /:person_id/extract-facts -> { appended: number }
+//   POST /:person_id/refresh-context -> { length: number }
+//   GET  /:person_id/context -> { body: string }
 
 import { Hono } from "hono";
 import { readdir, readFile } from "node:fs/promises";
@@ -33,7 +35,7 @@ import {
   type FanProfile,
 } from "@personae/persona";
 import { asPersonId } from "@personae/types";
-import { extractFacts } from "../fan-summarizer.js";
+import { extractFacts, readContext, refreshContext } from "../fan-summarizer.js";
 
 export const fans = new Hono<{ Variables: { avatarName: string } }>();
 
@@ -151,4 +153,22 @@ fans.post("/:person_id/extract-facts", async (c) => {
   } catch (e) {
     return c.json({ error: String(e instanceof Error ? e.message : e) }, 500);
   }
+});
+
+fans.post("/:person_id/refresh-context", async (c) => {
+  const name = c.get("avatarName");
+  const personId = asPersonId(decodeURIComponent(c.req.param("person_id")));
+  try {
+    const result = await refreshContext(name, personId);
+    return c.json(result);
+  } catch (e) {
+    return c.json({ error: String(e instanceof Error ? e.message : e) }, 500);
+  }
+});
+
+fans.get("/:person_id/context", async (c) => {
+  const name = c.get("avatarName");
+  const personId = asPersonId(decodeURIComponent(c.req.param("person_id")));
+  const body = await readContext(name, personId);
+  return c.json({ body });
 });

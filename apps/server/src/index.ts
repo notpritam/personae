@@ -40,7 +40,13 @@ import {
 import type { Platform } from "@personae/types";
 import { processInboundDM } from "./ig-handler.js";
 import { generateReply } from "./claude-replier.js";
+import { extractFacts, refreshContext } from "./fan-summarizer.js";
 import { info, warn } from "./log.js";
+
+// Debounce state for fan AI auto-refresh. Keyed by person_id.
+const lastSummarizedAt = new Map<string, { ts: number; lastCount: number }>();
+const REFRESH_MIN_NEW_MSGS = 5;
+const REFRESH_MIN_GAP_MS = 10 * 60 * 1000;
 
 async function main(): Promise<void> {
   await initDb();
@@ -172,6 +178,28 @@ async function main(): Promise<void> {
               msg_count: accurateCount,
               ...(lastPreview !== undefined ? { last_preview: lastPreview } : {}),
             });
+
+            // Debounced AI refresh — extract facts + regenerate context.md when
+            // either ≥5 new messages have arrived since last run, or 10min have
+            // passed AND at least one new message was logged. Both jobs spawn
+            // their own claude CLI processes so we fire them in parallel.
+            const since = lastSummarizedAt.get(personId);
+            const now = Date.now();
+            const shouldRefresh =
+              since === undefined ||
+              accurateCount - since.lastCount >= REFRESH_MIN_NEW_MSGS ||
+              (now - since.ts > REFRESH_MIN_GAP_MS && accurateCount > since.lastCount);
+            if (shouldRefresh) {
+              lastSummarizedAt.set(personId, { ts: now, lastCount: accurateCount });
+              void Promise.all([
+                extractFacts(paired, personId).catch((e) =>
+                  warn("facts.extract_failed", { person_id: personId, err: String(e) }),
+                ),
+                refreshContext(paired, personId).catch((e) =>
+                  warn("context.refresh_failed", { person_id: personId, err: String(e) }),
+                ),
+              ]);
+            }
           } catch (err) {
             warn("fan.create_failed", {
               platform,

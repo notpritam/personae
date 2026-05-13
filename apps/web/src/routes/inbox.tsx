@@ -104,15 +104,11 @@ function groupByTsLabel(messages: ScrapedThreadMessage[]): MessageGroup[] {
   return groups;
 }
 
-type RightTab = "chat" | "facts" | "likes" | "dislikes" | "boundaries" | "timeline" | "notes";
+type RightTab = "chat" | "facts" | "likes" | "dislikes" | "boundaries" | "timeline" | "notes" | "context";
 
-const READONLY_TABS: ReadonlyArray<Exclude<RightTab, "chat" | "notes">> = [
-  "facts",
-  "likes",
-  "dislikes",
-  "boundaries",
-  "timeline",
-];
+type ReadOnlyTab = "facts" | "likes" | "dislikes" | "boundaries" | "timeline" | "context";
+
+const READONLY_TABS: ReadonlyArray<ReadOnlyTab> = ["facts", "likes", "dislikes", "boundaries", "timeline"];
 
 const TAB_LABELS: Record<RightTab, string> = {
   chat: "Chat",
@@ -122,22 +118,24 @@ const TAB_LABELS: Record<RightTab, string> = {
   boundaries: "Boundaries",
   timeline: "Timeline",
   notes: "Notes",
+  context: "Context",
 };
 
 type ReadOnlyFetcher = (avatar: string, personId: string) => Promise<{ body: string }>;
 
-const READONLY_FETCHERS: Record<Exclude<RightTab, "chat" | "notes">, ReadOnlyFetcher> = {
+const READONLY_FETCHERS: Record<ReadOnlyTab, ReadOnlyFetcher> = {
   facts: api.getFanFacts,
   likes: api.getFanLikes,
   dislikes: api.getFanDislikes,
   boundaries: api.getFanBoundaries,
   timeline: api.getFanTimeline,
+  context: api.getFanContext,
 };
 
 interface ReadOnlyPaneProps {
   avatar: string;
   personId: string;
-  tab: Exclude<RightTab, "chat" | "notes">;
+  tab: ReadOnlyTab;
 }
 
 function ReadOnlyPane({ avatar, personId, tab }: ReadOnlyPaneProps): ReactElement {
@@ -185,6 +183,22 @@ function ReadOnlyPane({ avatar, personId, tab }: ReadOnlyPaneProps): ReactElemen
     }
   };
 
+  const handleRegenerateContext = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setToast(null);
+    setErr(null);
+    try {
+      const r = await api.refreshContext(avatar, personId);
+      setToast(`regenerated (${r.length} chars)`);
+      setBumpKey((k) => k + 1);
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full p-6 gap-3 overflow-y-auto">
       <div className="flex items-center gap-3">
@@ -200,6 +214,21 @@ function ReadOnlyPane({ avatar, personId, tab }: ReadOnlyPaneProps): ReactElemen
               className="text-xs px-3 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-50"
             >
               {busy ? "Re-extracting…" : "Re-extract facts"}
+            </button>
+            {toast !== null && <span className="text-[11px] text-gray-500">{toast}</span>}
+          </>
+        )}
+        {tab === "context" && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                void handleRegenerateContext();
+              }}
+              disabled={busy}
+              className="text-xs px-3 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {busy ? "Regenerating…" : "Regenerate"}
             </button>
             {toast !== null && <span className="text-[11px] text-gray-500">{toast}</span>}
           </>
@@ -474,7 +503,7 @@ export function Inbox(): ReactElement {
               )}
             </header>
             <nav className="border-b border-gray-200 bg-white px-6 flex gap-4 text-xs overflow-x-auto">
-              {(["chat", ...READONLY_TABS, "notes"] as const).map((t) => (
+              {(["chat", ...READONLY_TABS, "notes", "context"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
