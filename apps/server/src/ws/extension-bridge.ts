@@ -91,6 +91,10 @@ export class ExtensionBridge {
       case "home_snapshot":
         this.opts.onHomeSnapshot?.(msg);
         return;
+      case "inbox_list_snapshot":
+        return;
+      case "thread_messages":
+        return;
       case "send_result":
         return;
       case "welcome":

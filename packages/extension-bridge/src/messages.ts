@@ -60,6 +60,30 @@ const InboxSnapshot = z.object({
   threads: z.array(InboxThreadEntry),
 });
 
+const InboxListSnapshot = z.object({
+  type: z.literal("inbox_list_snapshot"),
+  platform: z.string(),
+  scraped_at: z.string(),
+  threads: z.array(InboxThreadEntry),
+});
+
+const ThreadMessage = z.object({
+  message_id: z.string(),
+  dir: z.enum(["in", "out"]),
+  text: z.string(),
+  ts_label: z.string().optional(),
+});
+
+const ThreadMessages = z.object({
+  type: z.literal("thread_messages"),
+  platform: z.string(),
+  scraped_at: z.string(),
+  thread_key: z.string(),
+  participant_name: z.string(),
+  participant_avatar_url: z.string().optional(),
+  messages: z.array(ThreadMessage),
+});
+
 const HomeRecentPost = z.object({
   content_id: z.string(),
   caption: z.string().optional(),
@@ -106,6 +130,8 @@ export const WsMessageSchema = z.discriminatedUnion("type", [
   OutboundReply,
   SendResult,
   InboxSnapshot,
+  InboxListSnapshot,
+  ThreadMessages,
   HomeSnapshot,
 ]);
 
@@ -115,6 +141,9 @@ export type OutboundReplyMsg = z.infer<typeof OutboundReply>;
 export type SendResultMsg = z.infer<typeof SendResult>;
 export type InboxSnapshotMsg = z.infer<typeof InboxSnapshot>;
 export type InboxThreadEntry = z.infer<typeof InboxThreadEntry>;
+export type InboxListSnapshotMsg = z.infer<typeof InboxListSnapshot>;
+export type ThreadMessagesMsg = z.infer<typeof ThreadMessages>;
+export type ThreadMessage = z.infer<typeof ThreadMessage>;
 export type HomeSnapshotMsg = z.infer<typeof HomeSnapshot>;
 export type HomeRecentPost = z.infer<typeof HomeRecentPost>;
 export type HomeTodoComment = z.infer<typeof HomeTodoComment>;
