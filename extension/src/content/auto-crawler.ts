@@ -84,28 +84,36 @@ function sleep(ms: number): Promise<void> {
 }
 
 function findThreadRows(): HTMLElement[] {
-  // Try the most-specific selector first, then broaden.
-  const selectors = [
-    '[data-surface*="thread_list/thread_row"]',
-    '[data-pagelet="GenericThreadListView"] [role="link"]',
-    '[role="navigation"] [role="link"]',
-  ];
-  for (const sel of selectors) {
-    const nodes = Array.from(document.querySelectorAll<HTMLElement>(sel));
-    if (nodes.length > 0) return nodes;
-  }
-  return [];
+  // Strict scoping: ONLY real thread rows have this data-surface pattern.
+  // Broader fallbacks were picking up channel-selector links and empty-state
+  // CTAs (e.g. "Create messaging ad" / "Learn more") and triggering spurious
+  // navigations away from the inbox.
+  return Array.from(
+    document.querySelectorAll<HTMLElement>('[data-surface*="bizweb_inbox:thread_list/thread_row"]'),
+  );
 }
 
-function resolveClickTarget(row: HTMLElement): HTMLElement {
-  // Prefer an <a> ancestor or descendant; fall back to the row itself.
+function resolveClickTarget(row: HTMLElement): HTMLElement | null {
+  // Only follow links that stay inside the inbox surface. A real thread row
+  // links to /latest/inbox/<channel>?...selected_item_id=...
   const anchorAncestor = row.closest("a");
-  if (anchorAncestor instanceof HTMLElement) return anchorAncestor;
+  if (anchorAncestor instanceof HTMLAnchorElement && isInboxHref(anchorAncestor.href)) {
+    return anchorAncestor;
+  }
   const anchorDescendant = row.querySelector("a");
-  if (anchorDescendant instanceof HTMLElement) return anchorDescendant;
-  const linkRole = row.querySelector('[role="link"]');
-  if (linkRole instanceof HTMLElement) return linkRole;
-  return row;
+  if (anchorDescendant instanceof HTMLAnchorElement && isInboxHref(anchorDescendant.href)) {
+    return anchorDescendant;
+  }
+  return null;
+}
+
+function isInboxHref(href: string): boolean {
+  try {
+    const u = new URL(href, location.href);
+    return u.hostname.endsWith("business.facebook.com") && u.pathname.startsWith("/latest/inbox/");
+  } catch {
+    return false;
+  }
 }
 
 async function runPass(shouldAbort: () => boolean): Promise<void> {
@@ -114,11 +122,12 @@ async function runPass(shouldAbort: () => boolean): Promise<void> {
     return;
   }
   // Dedupe by click target so nested data-surface spans don't trigger twice.
+  // Targets without a safe inbox-anchored href are dropped.
   const seen = new Set<HTMLElement>();
   const targets: HTMLElement[] = [];
   for (const row of rows) {
     const t = resolveClickTarget(row);
-    if (seen.has(t)) continue;
+    if (!t || seen.has(t)) continue;
     seen.add(t);
     targets.push(t);
     if (targets.length >= MAX_THREADS_PER_PASS) break;
