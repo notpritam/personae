@@ -144,6 +144,9 @@ function ReadOnlyPane({ avatar, personId, tab }: ReadOnlyPaneProps): ReactElemen
   const [body, setBody] = useState<string>("");
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [bumpKey, setBumpKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -164,11 +167,44 @@ function ReadOnlyPane({ avatar, personId, tab }: ReadOnlyPaneProps): ReactElemen
     return (): void => {
       cancelled = true;
     };
-  }, [avatar, personId, tab]);
+  }, [avatar, personId, tab, bumpKey]);
+
+  const handleExtract = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setToast(null);
+    setErr(null);
+    try {
+      const r = await api.extractFacts(avatar, personId);
+      setToast(`appended ${r.appended} fact${r.appended === 1 ? "" : "s"}`);
+      setBumpKey((k) => k + 1);
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="flex flex-col h-full p-6 gap-3 overflow-y-auto">
-      <h2 className="text-sm font-semibold text-gray-700">{TAB_LABELS[tab]}</h2>
+      <div className="flex items-center gap-3">
+        <h2 className="text-sm font-semibold text-gray-700">{TAB_LABELS[tab]}</h2>
+        {tab === "facts" && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                void handleExtract();
+              }}
+              disabled={busy}
+              className="text-xs px-3 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-50"
+            >
+              {busy ? "Re-extracting…" : "Re-extract facts"}
+            </button>
+            {toast !== null && <span className="text-[11px] text-gray-500">{toast}</span>}
+          </>
+        )}
+      </div>
       {!loaded ? (
         <div className="text-sm text-gray-500">loading…</div>
       ) : err !== null ? (

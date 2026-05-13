@@ -13,6 +13,7 @@
 //   GET /:person_id/dislikes    -> { body: string }
 //   GET /:person_id/boundaries  -> { body: string }
 //   GET /:person_id/timeline    -> { body: string }
+//   POST /:person_id/extract-facts -> { appended: number }
 
 import { Hono } from "hono";
 import { readdir, readFile } from "node:fs/promises";
@@ -32,6 +33,7 @@ import {
   type FanProfile,
 } from "@personae/persona";
 import { asPersonId } from "@personae/types";
+import { extractFacts } from "../fan-summarizer.js";
 
 export const fans = new Hono<{ Variables: { avatarName: string } }>();
 
@@ -138,4 +140,15 @@ fans.get("/:person_id/timeline", async (c) => {
   const personIdRaw = decodeURIComponent(c.req.param("person_id"));
   const body = await readIfExists(personTimelinePath(name, personIdRaw));
   return c.json({ body });
+});
+
+fans.post("/:person_id/extract-facts", async (c) => {
+  const name = c.get("avatarName");
+  const personId = asPersonId(decodeURIComponent(c.req.param("person_id")));
+  try {
+    const result = await extractFacts(name, personId);
+    return c.json(result);
+  } catch (e) {
+    return c.json({ error: String(e instanceof Error ? e.message : e) }, 500);
+  }
 });

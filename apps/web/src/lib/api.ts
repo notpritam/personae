@@ -383,6 +383,10 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/boundaries`),
   getFanTimeline: (name: string, personId: string): Promise<{ body: string }> =>
     req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/timeline`),
+  extractFacts: (name: string, personId: string): Promise<{ appended: number }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/extract-facts`, {
+      method: "POST",
+    }),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
