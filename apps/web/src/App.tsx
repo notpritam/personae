@@ -1,20 +1,35 @@
 // apps/web/src/App.tsx
-// Top-level routes. Onboarding is optional — accessible at /onboarding but never forced.
+// Top-level routes. Onboarding and AvatarWizard render standalone; everything else
+// renders inside the AppShell layout (sidebar + main content).
 
 import { type ReactElement } from "react";
 import { Route, Routes } from "react-router-dom";
+import { AppShell } from "./components/app-shell.js";
+import { ComingSoon } from "./components/coming-soon.js";
 import { Onboarding } from "./routes/onboarding.js";
-import { Dashboard } from "./routes/dashboard.js";
 import { AvatarWizard } from "./routes/avatar-wizard.js";
-import { AvatarDetail } from "./routes/avatar-detail.js";
+import { Home } from "./routes/home.js";
+import { Inbox } from "./routes/inbox.js";
+import { Approvals } from "./routes/approvals.js";
+import { Content } from "./routes/content.js";
+import { Connections } from "./routes/connections.js";
+import { Settings } from "./routes/settings.js";
 
 export function App(): ReactElement {
   return (
     <Routes>
       <Route path="/onboarding" element={<Onboarding />} />
-      <Route path="/" element={<Dashboard />} />
       <Route path="/avatars/new" element={<AvatarWizard />} />
-      <Route path="/avatars/:name" element={<AvatarDetail />} />
+      <Route element={<AppShell />}>
+        <Route path="/" element={<Home />} />
+        <Route path="/inbox" element={<Inbox />} />
+        <Route path="/approvals" element={<Approvals />} />
+        <Route path="/content" element={<Content />} />
+        <Route path="/connections" element={<Connections />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/notifications" element={<ComingSoon title="Notifications" />} />
+        <Route path="/insights" element={<ComingSoon title="Insights" />} />
+      </Route>
     </Routes>
   );
 }
