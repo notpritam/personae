@@ -61,21 +61,27 @@ export function Inbox(): ReactElement {
       return;
     }
     let cancelled = false;
+    const fetchOnce = (): void => {
+      api
+        .listInboxSnapshots(selectedAvatar)
+        .then((snaps) => {
+          if (cancelled) return;
+          setSnapshot(snaps[0] ?? null);
+          setSnapshotsLoaded(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setSnapshotsLoaded(true);
+        });
+    };
     setSnapshotsLoaded(false);
-    api
-      .listInboxSnapshots(selectedAvatar)
-      .then((snaps) => {
-        if (cancelled) return;
-        setSnapshot(snaps[0] ?? null);
-        setSnapshotsLoaded(true);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setSnapshot(null);
-        setSnapshotsLoaded(true);
-      });
+    fetchOnce();
+    // Live poll — extension pushes snapshots every ~10s; we pull every 4s so
+    // the inbox feels reactive without flooding the server.
+    const id = setInterval(fetchOnce, 4_000);
     return (): void => {
       cancelled = true;
+      clearInterval(id);
     };
   }, [selectedAvatar]);
 
@@ -86,26 +92,33 @@ export function Inbox(): ReactElement {
     );
   }, [snapshot]);
 
-  // Load chat tail when active thread changes.
+  // Load chat tail when active thread changes; keep refreshing every 4s.
   useEffect(() => {
     if (selectedAvatar === null || active === null || snapshot === null) {
       setMessages(null);
       return;
     }
     let cancelled = false;
+    const platform = snapshot.platform as Platform;
+    const handle = active.sender_name;
+    const fetchTail = (): void => {
+      api
+        .listThreadMessages(selectedAvatar, platform, handle)
+        .then((tail) => {
+          if (cancelled) return;
+          setMessages(tail);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setMessages([]);
+        });
+    };
     setMessages(null);
-    api
-      .listThreadMessages(selectedAvatar, snapshot.platform as Platform, active.sender_name)
-      .then((tail) => {
-        if (cancelled) return;
-        setMessages(tail);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setMessages([]);
-      });
+    fetchTail();
+    const id = setInterval(fetchTail, 4_000);
     return (): void => {
       cancelled = true;
+      clearInterval(id);
     };
   }, [selectedAvatar, active, snapshot]);
 

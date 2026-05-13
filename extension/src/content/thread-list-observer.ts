@@ -145,8 +145,15 @@ export function startThreadListObserver(opts: ThreadListObserverOpts): () => voi
   });
   mo.observe(target, { childList: true, subtree: true, characterData: true });
 
+  // Safety-net polling — Business Suite's virtualized list sometimes mutates
+  // in ways MutationObserver misses (rendered into off-screen DOM, swapped via
+  // React keys, etc.). Re-scan every 10s regardless so the dashboard never
+  // sees a stale snapshot for longer than that.
+  const poll = setInterval(scan, 10_000);
+
   return (): void => {
     mo.disconnect();
+    clearInterval(poll);
     if (rafToken !== null) cancelAnimationFrame(rafToken);
   };
 }
