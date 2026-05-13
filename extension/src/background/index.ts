@@ -6,6 +6,14 @@
 
 import { WsClient } from "./ws-client.js";
 import { openBusinessSuiteTabs } from "./tab-supervisor.js";
+import {
+  ensureWorkerTabs,
+  getSenderForTab,
+  isWorkerTab,
+  maybeCloseIdle,
+  startIdleAlarm,
+  THREAD_TAB_IDLE_ALARM,
+} from "./thread-tab-manager.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
@@ -31,6 +39,7 @@ async function boot(): Promise<void> {
     if (prev !== "connected" && s === "connected") {
       log.info("background: ws connected — opening BS tabs");
       void openBusinessSuiteTabs();
+      startIdleAlarm();
     }
   });
   client.start();
@@ -56,14 +65,31 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg?.kind === "inbox_list_snapshot") {
+    const payload = (msg.payload ?? {}) as Record<string, unknown>;
     if (client) {
-      const payload = (msg.payload ?? {}) as Record<string, unknown>;
       client.send({ type: "inbox_list_snapshot", ...payload } as InboxListSnapshotMsg);
       log.info("background: forwarded inbox_list_snapshot");
     } else {
       log.warn("background: inbox_list_snapshot dropped — no WS client");
     }
+    const threads = Array.isArray(payload.threads)
+      ? (payload.threads as Array<{ sender_name?: string }>)
+      : [];
+    const senders = threads
+      .map((t) => t.sender_name)
+      .filter((s): s is string => typeof s === "string" && s.length > 0);
+    if (senders.length > 0) void ensureWorkerTabs(senders);
     sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "claim_sender") {
+    const tabId = _sender.tab?.id;
+    if (typeof tabId !== "number") {
+      sendResponse({ sender_name: null, reason: "no_tab_id" });
+      return true;
+    }
+    const sender_name = getSenderForTab(tabId);
+    sendResponse({ sender_name, is_worker: isWorkerTab(tabId) });
     return true;
   }
   if (msg?.kind === "rebind_secret") {
@@ -100,6 +126,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   log.info("background: alarm fired", { name: alarm.name });
   if (alarm.name === KEEPALIVE_ALARM) {
     void ensureConnected();
+  } else if (alarm.name === THREAD_TAB_IDLE_ALARM) {
+    void maybeCloseIdle();
   }
 });
 
