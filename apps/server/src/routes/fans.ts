@@ -8,14 +8,24 @@
 //   GET /:person_id             -> FanListEntry | 404
 //   GET /:person_id/notes       -> { body: string }
 //   PUT /:person_id/notes       -> { ok: true }
+//   GET /:person_id/facts       -> { body: string }
+//   GET /:person_id/likes       -> { body: string }
+//   GET /:person_id/dislikes    -> { body: string }
+//   GET /:person_id/boundaries  -> { body: string }
+//   GET /:person_id/timeline    -> { body: string }
 
 import { Hono } from "hono";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   avatarDir,
   identitiesOf,
+  personBoundariesPath,
+  personDislikesPath,
+  personFactsPath,
+  personLikesPath,
+  personTimelinePath,
   readNotes,
   readProfile,
   writeNotes,
@@ -88,4 +98,44 @@ fans.put("/:person_id/notes", async (c) => {
   }
   await writeNotes(name, personId, payload.body);
   return c.json({ ok: true });
+});
+
+async function readIfExists(path: string): Promise<string> {
+  if (!existsSync(path)) return "";
+  return readFile(path, "utf8");
+}
+
+fans.get("/:person_id/facts", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const body = await readIfExists(personFactsPath(name, personIdRaw));
+  return c.json({ body });
+});
+
+fans.get("/:person_id/likes", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const body = await readIfExists(personLikesPath(name, personIdRaw));
+  return c.json({ body });
+});
+
+fans.get("/:person_id/dislikes", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const body = await readIfExists(personDislikesPath(name, personIdRaw));
+  return c.json({ body });
+});
+
+fans.get("/:person_id/boundaries", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const body = await readIfExists(personBoundariesPath(name, personIdRaw));
+  return c.json({ body });
+});
+
+fans.get("/:person_id/timeline", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const body = await readIfExists(personTimelinePath(name, personIdRaw));
+  return c.json({ body });
 });

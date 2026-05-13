@@ -373,6 +373,16 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ body }),
     }).then(() => undefined),
+  getFanFacts: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/facts`),
+  getFanLikes: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/likes`),
+  getFanDislikes: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/dislikes`),
+  getFanBoundaries: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/boundaries`),
+  getFanTimeline: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/timeline`),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

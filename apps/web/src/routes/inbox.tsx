@@ -104,7 +104,85 @@ function groupByTsLabel(messages: ScrapedThreadMessage[]): MessageGroup[] {
   return groups;
 }
 
-type RightTab = "chat" | "notes";
+type RightTab = "chat" | "facts" | "likes" | "dislikes" | "boundaries" | "timeline" | "notes";
+
+const READONLY_TABS: ReadonlyArray<Exclude<RightTab, "chat" | "notes">> = [
+  "facts",
+  "likes",
+  "dislikes",
+  "boundaries",
+  "timeline",
+];
+
+const TAB_LABELS: Record<RightTab, string> = {
+  chat: "Chat",
+  facts: "Facts",
+  likes: "Likes",
+  dislikes: "Dislikes",
+  boundaries: "Boundaries",
+  timeline: "Timeline",
+  notes: "Notes",
+};
+
+type ReadOnlyFetcher = (avatar: string, personId: string) => Promise<{ body: string }>;
+
+const READONLY_FETCHERS: Record<Exclude<RightTab, "chat" | "notes">, ReadOnlyFetcher> = {
+  facts: api.getFanFacts,
+  likes: api.getFanLikes,
+  dislikes: api.getFanDislikes,
+  boundaries: api.getFanBoundaries,
+  timeline: api.getFanTimeline,
+};
+
+interface ReadOnlyPaneProps {
+  avatar: string;
+  personId: string;
+  tab: Exclude<RightTab, "chat" | "notes">;
+}
+
+function ReadOnlyPane({ avatar, personId, tab }: ReadOnlyPaneProps): ReactElement {
+  const [body, setBody] = useState<string>("");
+  const [loaded, setLoaded] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    setBody("");
+    setErr(null);
+    READONLY_FETCHERS[tab](avatar, personId)
+      .then((r) => {
+        if (cancelled) return;
+        setBody(r.body);
+        setLoaded(true);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setErr(String(e instanceof Error ? e.message : e));
+        setLoaded(true);
+      });
+    return (): void => {
+      cancelled = true;
+    };
+  }, [avatar, personId, tab]);
+
+  return (
+    <div className="flex flex-col h-full p-6 gap-3 overflow-y-auto">
+      <h2 className="text-sm font-semibold text-gray-700">{TAB_LABELS[tab]}</h2>
+      {!loaded ? (
+        <div className="text-sm text-gray-500">loading…</div>
+      ) : err !== null ? (
+        <div className="text-sm text-red-500">{err}</div>
+      ) : body.trim().length === 0 ? (
+        <div className="text-sm text-gray-500 italic">No AI findings yet.</div>
+      ) : (
+        <pre className="text-xs font-mono whitespace-pre-wrap text-gray-800 bg-white p-3 border border-gray-200 rounded">
+          {body}
+        </pre>
+      )}
+    </div>
+  );
+}
 
 interface NotesPaneProps {
   avatar: string;
@@ -359,24 +437,26 @@ export function Inbox(): ReactElement {
                 </div>
               )}
             </header>
-            <nav className="border-b border-gray-200 bg-white px-6 flex gap-4 text-xs">
-              {(["chat", "notes"] as const).map((t) => (
+            <nav className="border-b border-gray-200 bg-white px-6 flex gap-4 text-xs overflow-x-auto">
+              {(["chat", ...READONLY_TABS, "notes"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setRightTab(t)}
-                  className={`py-2 border-b-2 -mb-px ${
+                  className={`py-2 border-b-2 -mb-px whitespace-nowrap ${
                     rightTab === t
                       ? "border-blue-500 text-gray-900 font-medium"
                       : "border-transparent text-gray-500 hover:text-gray-700"
                   }`}
                 >
-                  {t === "chat" ? "Chat" : "Notes"}
+                  {TAB_LABELS[t]}
                 </button>
               ))}
             </nav>
             {rightTab === "notes" ? (
               <NotesPane avatar={selectedAvatar} personId={active.person_id} />
+            ) : rightTab !== "chat" ? (
+              <ReadOnlyPane avatar={selectedAvatar} personId={active.person_id} tab={rightTab} />
             ) : (
               <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
                 {!threadLoaded ? (
