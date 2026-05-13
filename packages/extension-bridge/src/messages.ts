@@ -50,6 +50,26 @@ const SendResult = z.object({
   error: z.string().optional(),
 });
 
+// Comment reply send. Different DOM target from DMs — lives in the
+// comments-inbox monitor tab, not a per-thread worker tab. Carries
+// commenter_handle + comment_utime so the content script can disambiguate
+// when the same fan has commented multiple times on the post.
+const OutboundCommentReply = z.object({
+  type: z.literal("outbound_comment_reply"),
+  meta_post_id: z.string(),
+  /** The comment_id we hashed on the server — passed through for logging
+   *  in send_result; not used by the content script for matching. */
+  comment_id: z.string(),
+  commenter_handle: z.string(),
+  comment_utime: z.number(),
+  text: z.string().min(1).max(2000),
+  /** Multi-message bursts. When set with length ≥ 2, the sender types +
+   *  submits each one with a jittered delay, anchoring each fragment with
+   *  the same @-mention via Reply click on the same row. */
+  messages: z.array(z.string().min(1).max(2000)).max(3).optional(),
+  marker: z.string(),
+});
+
 const InboxThreadEntry = z.object({
   thread_key: z.string(),
   sender_name: z.string(),
@@ -222,6 +242,7 @@ export const WsMessageSchema = z.discriminatedUnion("type", [
   RefreshRequest,
   InstagramPostsSnapshot,
   InstagramPostDetailSnapshot,
+  OutboundCommentReply,
 ]);
 
 export type WsMessage = z.infer<typeof WsMessageSchema>;
@@ -230,6 +251,7 @@ export type InstagramPostsSnapshotMsg = z.infer<typeof InstagramPostsSnapshot>;
 export type InstagramPostListEntryMsg = z.infer<typeof InstagramPostListEntry>;
 export type InstagramPostDetailSnapshotMsg = z.infer<typeof InstagramPostDetailSnapshot>;
 export type InstagramCommentEntryMsg = z.infer<typeof InstagramCommentEntry>;
+export type OutboundCommentReplyMsg = z.infer<typeof OutboundCommentReply>;
 export type OutboundReplyMsg = z.infer<typeof OutboundReply>;
 export type SendResultMsg = z.infer<typeof SendResult>;
 export type InboxSnapshotMsg = z.infer<typeof InboxSnapshot>;

@@ -31,6 +31,7 @@ import type {
   InboxListSnapshotMsg,
   InstagramPostDetailSnapshotMsg,
   InstagramPostsSnapshotMsg,
+  OutboundCommentReplyMsg,
   OutboundReplyMsg,
   RefreshRequestMsg,
   SendResultMsg,
@@ -180,6 +181,14 @@ async function boot(): Promise<void> {
       });
       void dispatchOutboundReply(m);
     }
+    if (m.type === "outbound_comment_reply") {
+      log.info("background: outbound_comment_reply", {
+        meta_post_id: m.meta_post_id,
+        commenter_handle: m.commenter_handle,
+        text_preview: m.text.slice(0, 40),
+      });
+      void dispatchOutboundCommentReply(m);
+    }
   });
   client.start();
   log.info("background: ws client started");
@@ -223,6 +232,30 @@ async function dispatchOutboundReply(m: OutboundReplyMsg): Promise<void> {
   } catch (e) {
     log.warn("background: send_reply dispatch failed", e);
     reportSendResult(m.platform, m.sender_handle, false, e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function dispatchOutboundCommentReply(m: OutboundCommentReplyMsg): Promise<void> {
+  const tabId = await findCommentsMonitorTabId();
+  if (tabId === null) {
+    log.warn("background: outbound_comment_reply — no comments-monitor tab");
+    reportSendResult("instagram", m.commenter_handle, false, "no_comments_monitor_tab");
+    return;
+  }
+  try {
+    const result = (await chrome.tabs.sendMessage(tabId, {
+      kind: "send_comment_reply",
+      payload: m,
+    })) as { ok?: boolean; reason?: string; sent_count?: number };
+    log.info("background: send_comment_reply result", {
+      meta_post_id: m.meta_post_id,
+      commenter: m.commenter_handle,
+      result,
+    });
+    reportSendResult("instagram", m.commenter_handle, result?.ok === true, result?.reason);
+  } catch (e) {
+    log.warn("background: send_comment_reply dispatch failed", e);
+    reportSendResult("instagram", m.commenter_handle, false, e instanceof Error ? e.message : String(e));
   }
 }
 

@@ -1,10 +1,14 @@
 // apps/server/src/ws/outbound-queue.ts
-// Per-avatar FIFO of pending server→client messages (outbound_reply + refresh_request)
-// awaiting a connected extension.
+// Per-avatar FIFO of pending server→client messages awaiting a connected
+// extension. Covers DM outbounds, refresh requests, and comment replies.
 
-import type { OutboundReplyMsg, RefreshRequestMsg } from "@personae/extension-bridge";
+import type {
+  OutboundCommentReplyMsg,
+  OutboundReplyMsg,
+  RefreshRequestMsg,
+} from "@personae/extension-bridge";
 
-export type QueuedMsg = OutboundReplyMsg | RefreshRequestMsg;
+export type QueuedMsg = OutboundReplyMsg | RefreshRequestMsg | OutboundCommentReplyMsg;
 
 export class OutboundQueue {
   private readonly q: Map<string, QueuedMsg[]> = new Map();

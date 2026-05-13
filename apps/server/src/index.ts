@@ -541,6 +541,11 @@ async function main(): Promise<void> {
         else if (paired) outboundQueue.enqueue(paired, m);
         else warn("approvals.no_extension_config", {});
       },
+      pushCommentReply: (m) => {
+        if (bridge) bridge.pushCommentReply(m);
+        else if (paired) outboundQueue.enqueue(paired, m);
+        else warn("approvals.no_extension_config", {});
+      },
     }),
   );
 

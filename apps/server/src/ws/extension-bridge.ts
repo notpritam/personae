@@ -14,6 +14,7 @@ import {
   type HomeSnapshotMsg,
   type InstagramPostDetailSnapshotMsg,
   type InstagramPostsSnapshotMsg,
+  type OutboundCommentReplyMsg,
   type OutboundReplyMsg,
   type RefreshRequestMsg,
 } from "@personae/extension-bridge";
@@ -116,6 +117,7 @@ export class ExtensionBridge {
         return;
       case "welcome":
       case "outbound_reply":
+      case "outbound_comment_reply":
       case "refresh_request":
         // Server→client only — ignore if a client ever echoes one.
         return;
@@ -135,6 +137,14 @@ export class ExtensionBridge {
   }
 
   pushRefresh(msg: RefreshRequestMsg): void {
+    if (this.socket && this.helloed) {
+      this.sendTyped(msg);
+    } else {
+      this.opts.queue.enqueue(this.opts.pairedAvatar, msg);
+    }
+  }
+
+  pushCommentReply(msg: OutboundCommentReplyMsg): void {
     if (this.socket && this.helloed) {
       this.sendTyped(msg);
     } else {

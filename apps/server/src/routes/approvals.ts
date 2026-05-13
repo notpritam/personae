@@ -29,7 +29,7 @@ import {
   type ApprovalRow,
 } from "@personae/persona";
 import { asPersonId, type Platform } from "@personae/types";
-import type { OutboundReplyMsg } from "@personae/extension-bridge";
+import type { OutboundCommentReplyMsg, OutboundReplyMsg } from "@personae/extension-bridge";
 import { generateCandidates } from "../candidate-replier.js";
 import { info } from "../log.js";
 
@@ -47,6 +47,10 @@ const MARKER = "​"; // zero-width space loop guard — same value as ig-handle
 
 export interface ApprovalsRouteDeps {
   pushOutbound: (m: OutboundReplyMsg) => void;
+  /** Optional — only needed for comment-reply approvals. When unset, picks
+   *  on kind=comment_reply still flip the audit-log state but don't reach
+   *  the extension (operator falls back to copy-paste). */
+  pushCommentReply?: (m: OutboundCommentReplyMsg) => void;
 }
 
 export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: { avatarName: string } }> {
@@ -114,6 +118,8 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
             ...(messages.length > 1 ? { messages } : {}),
           });
           const db = getIdentityDb();
+          let metaPostId: string | null = null;
+          let commentUtime: number | null = null;
           if (db) {
             db.prepare(
               `UPDATE comment_index SET status='replied', replied_at=?, approval_id=? WHERE comment_id=?`,
@@ -121,9 +127,40 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
             db.prepare(`UPDATE post_index SET replied_count = replied_count + 1 WHERE post_id = ?`).run(
               row.post_id,
             );
+            const lookup = db
+              .prepare(
+                `SELECT p.meta_post_id, c.utime
+                 FROM post_index p, comment_index c
+                 WHERE p.post_id = ? AND c.comment_id = ?`,
+              )
+              .get(row.post_id, row.comment_id) as
+              | { meta_post_id: string | null; utime: number | null }
+              | undefined;
+            metaPostId = lookup?.meta_post_id ?? null;
+            commentUtime = lookup?.utime ?? null;
+          }
+          // Push to the extension so the comment-sender content script can
+          // actually post the reply on Instagram. Operator can still
+          // copy-paste manually if the extension isn't connected.
+          if (deps.pushCommentReply && metaPostId !== null && commentUtime !== null) {
+            deps.pushCommentReply({
+              type: "outbound_comment_reply",
+              meta_post_id: metaPostId,
+              comment_id: row.comment_id,
+              commenter_handle: row.sender_handle,
+              comment_utime: commentUtime,
+              text: picked.text,
+              ...(messages.length > 1 ? { messages } : {}),
+              marker: MARKER,
+            });
+          } else if (metaPostId === null || commentUtime === null) {
+            warn("approvals.comment_reply_missing_meta", {
+              row_id: row.id,
+              has_post: metaPostId !== null,
+              has_utime: commentUtime !== null,
+            });
           }
         }
-        // No outbound push yet — P5 wires the extension-side comment-sender.
       } else {
         // DM path — existing behaviour.
         for (const m of messages) {

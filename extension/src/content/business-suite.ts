@@ -8,6 +8,7 @@ import { startThreadScraper, type ThreadScraperHandle } from "./thread-scraper.j
 import { installChatValidator } from "./chat-validator.js";
 import { installDmSender } from "./dm-sender.js";
 import { startCommentsMonitor } from "./comments-monitor.js";
+import { installCommentSender } from "./comment-sender.js";
 import { mountStatusWidget } from "./status-widget.js";
 
 function bootWorker(widget: ReturnType<typeof mountStatusWidget>, sender_name: string): void {
@@ -92,6 +93,7 @@ if (
 ) {
   log.info("content: comments inbox loaded", { href: location.href });
   startCommentsMonitor(widget);
+  installCommentSender();
 }
 
 if (location.pathname.startsWith("/latest/inbox/all")) {
