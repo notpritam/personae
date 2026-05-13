@@ -1,0 +1,64 @@
+// apps/server/src/routes/fans.ts
+// Read-only endpoints over per-fan records. The dashboard surfaces this
+// instead of the raw scrape inbox snapshot — survives scrape cache wipes,
+// joins multi-platform identities under a single person_id, and exposes
+// the AI-readable profile + (future) facts/likes/etc.
+//
+//   GET /              -> FanListEntry[] (sorted by last_seen_ts desc)
+//   GET /:person_id    -> FanListEntry | 404
+
+import { Hono } from "hono";
+import { readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { avatarDir, identitiesOf, readProfile, type FanProfile } from "@personae/persona";
+import { asPersonId } from "@personae/types";
+
+export const fans = new Hono<{ Variables: { avatarName: string } }>();
+
+interface FanIdentityView {
+  platform: string;
+  handle: string;
+}
+
+interface FanListEntry {
+  person_id: string;
+  profile: FanProfile;
+  identities: FanIdentityView[];
+}
+
+async function buildEntry(avatarName: string, personIdRaw: string): Promise<FanListEntry | null> {
+  const personId = asPersonId(personIdRaw);
+  const profile = await readProfile(avatarName, personId);
+  if (!profile) return null;
+  const ids = await identitiesOf(avatarName, personId);
+  return {
+    person_id: personIdRaw,
+    profile,
+    identities: ids.map((i) => ({ platform: i.platform, handle: i.handle })),
+  };
+}
+
+fans.get("/", async (c) => {
+  const name = c.get("avatarName");
+  const peopleRoot = join(avatarDir(name), "people");
+  if (!existsSync(peopleRoot)) return c.json([]);
+  const dirents = await readdir(peopleRoot, { withFileTypes: true });
+  const out: FanListEntry[] = [];
+  for (const d of dirents) {
+    if (!d.isDirectory()) continue;
+    if (!d.name.startsWith("prs_")) continue;
+    const entry = await buildEntry(name, d.name);
+    if (entry) out.push(entry);
+  }
+  out.sort((a, b) => (b.profile.last_seen_ts ?? "").localeCompare(a.profile.last_seen_ts ?? ""));
+  return c.json(out);
+});
+
+fans.get("/:person_id", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const entry = await buildEntry(name, personIdRaw);
+  if (!entry) return c.json({ error: "not_found" }, 404);
+  return c.json(entry);
+});

@@ -154,6 +154,28 @@ export interface ThreadMessage {
   message_id?: string;
 }
 
+export interface FanProfile {
+  schema_version: 1;
+  person_id: string;
+  display_name: string;
+  avatar_url?: string;
+  first_seen_ts: string;
+  last_seen_ts: string;
+  msg_count: number;
+  last_preview?: string;
+}
+
+export interface FanIdentity {
+  platform: string;
+  handle: string;
+}
+
+export interface FanListEntry {
+  person_id: string;
+  profile: FanProfile;
+  identities: FanIdentity[];
+}
+
 export const api = {
   getHealth: (): Promise<{ ok: boolean; version: string }> => req("/health"),
   getConfig: (): Promise<PersonaeConfig> => req("/config"),
@@ -337,6 +359,13 @@ export const api = {
     );
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   },
+
+  // Fans (per-person aggregate over identities + profile)
+  listFans: (name: string): Promise<FanListEntry[]> => req(`/avatars/${encodeURIComponent(name)}/fans`),
+  getFan: (name: string, personId: string): Promise<FanListEntry | null> =>
+    req<FanListEntry>(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}`).catch(
+      () => null,
+    ),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

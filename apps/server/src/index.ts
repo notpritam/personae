@@ -17,6 +17,7 @@ import { memory } from "./routes/memory.js";
 import { state } from "./routes/state.js";
 import { assets } from "./routes/assets.js";
 import { avatarPosts, allPosts } from "./routes/posts.js";
+import { fans as fansRoute } from "./routes/fans.js";
 import { inbox as inboxRoute, mountInboxRefresh } from "./routes/inbox.js";
 import { home as homeRoute } from "./routes/home.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
@@ -235,6 +236,7 @@ async function main(): Promise<void> {
   perAvatar.route("/:name/posts", avatarPosts);
   perAvatar.route("/:name/inbox", inboxRoute);
   perAvatar.route("/:name/home", homeRoute);
+  perAvatar.route("/:name/fans", fansRoute);
 
   app.route("/avatars", perAvatar);
   app.route("/posts", allPosts);

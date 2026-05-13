@@ -1,17 +1,12 @@
 // apps/web/src/routes/inbox.tsx
-// Scrape-driven inbox surface. Reads InboxList per platform (left rail) and
-// ScrapedThreadDoc per thread (right pane). Both are populated by the browser
-// extension scrapers; we just poll every 4s so the UI feels live.
+// Fan-driven inbox surface. Left rail reads /fans (per-person aggregate that
+// survives scrape cache wipes); the right pane still reads ScrapedThreadDoc
+// per (platform, handle) — keyed off the fan's identities[0] until manual
+// cross-platform merge is in scope.
 
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useAppShell } from "../components/app-shell.js";
-import {
-  api,
-  type InboxList,
-  type ScrapedThreadDoc,
-  type ScrapedThreadEntry,
-  type ScrapedThreadMessage,
-} from "../lib/api.js";
+import { api, type FanListEntry, type ScrapedThreadDoc, type ScrapedThreadMessage } from "../lib/api.js";
 
 function formatLastActivity(iso: string): string {
   const d = new Date(iso);
@@ -111,34 +106,34 @@ function groupByTsLabel(messages: ScrapedThreadMessage[]): MessageGroup[] {
 
 export function Inbox(): ReactElement {
   const { selectedAvatar } = useAppShell();
-  const [inboxList, setInboxList] = useState<InboxList | null>(null);
-  const [inboxLoaded, setInboxLoaded] = useState(false);
-  const [active, setActive] = useState<ScrapedThreadEntry | null>(null);
+  const [fans, setFans] = useState<FanListEntry[]>([]);
+  const [fansLoaded, setFansLoaded] = useState(false);
+  const [active, setActive] = useState<FanListEntry | null>(null);
   const [threadDoc, setThreadDoc] = useState<ScrapedThreadDoc | null>(null);
   const [threadLoaded, setThreadLoaded] = useState(false);
 
   useEffect(() => {
     if (selectedAvatar === null) {
-      setInboxList(null);
-      setInboxLoaded(false);
+      setFans([]);
+      setFansLoaded(false);
       setActive(null);
       return;
     }
     let cancelled = false;
     const fetchOnce = (): void => {
       api
-        .listInboxLists(selectedAvatar)
-        .then((lists) => {
+        .listFans(selectedAvatar)
+        .then((list) => {
           if (cancelled) return;
-          setInboxList(lists[0] ?? null);
-          setInboxLoaded(true);
+          setFans(list);
+          setFansLoaded(true);
         })
         .catch(() => {
           if (cancelled) return;
-          setInboxLoaded(true);
+          setFansLoaded(true);
         });
     };
-    setInboxLoaded(false);
+    setFansLoaded(false);
     fetchOnce();
     const id = setInterval(fetchOnce, 4_000);
     return (): void => {
@@ -147,25 +142,25 @@ export function Inbox(): ReactElement {
     };
   }, [selectedAvatar]);
 
-  const threads = useMemo<ScrapedThreadEntry[]>(() => {
-    if (inboxList === null) return [];
-    return [...inboxList.threads].sort((a, b) =>
-      (b.last_activity_ts ?? "").localeCompare(a.last_activity_ts ?? ""),
-    );
-  }, [inboxList]);
+  // Server already sorts by last_seen_ts desc.
+  const sortedFans = useMemo<FanListEntry[]>(() => fans, [fans]);
+
+  // Right pane keys off identities[0] — pre-merge, every fan has exactly one
+  // (platform, handle). Manual cross-platform merge is out of scope here.
+  const activeIdentity = active?.identities[0] ?? null;
+  const activePlatform = activeIdentity?.platform ?? null;
+  const activeHandle = activeIdentity?.handle ?? null;
 
   useEffect(() => {
-    if (selectedAvatar === null || active === null || inboxList === null) {
+    if (selectedAvatar === null || activePlatform === null || activeHandle === null) {
       setThreadDoc(null);
       setThreadLoaded(false);
       return;
     }
     let cancelled = false;
-    const platform = inboxList.platform;
-    const thread_key = active.thread_key;
     const fetchOnce = (): void => {
       api
-        .getThreadMessages(selectedAvatar, platform, thread_key)
+        .getThreadMessages(selectedAvatar, activePlatform, activeHandle)
         .then((doc) => {
           if (cancelled) return;
           setThreadDoc(doc);
@@ -184,70 +179,66 @@ export function Inbox(): ReactElement {
       cancelled = true;
       clearInterval(id);
     };
-  }, [selectedAvatar, active, inboxList]);
+  }, [selectedAvatar, activePlatform, activeHandle]);
 
   if (selectedAvatar === null) {
     return <div className="p-8">Pick a persona first.</div>;
   }
 
-  const participantName = threadDoc?.meta.participant_name ?? active?.sender_name ?? "";
-  const participantAvatarUrl = threadDoc?.meta.participant_avatar_url ?? active?.avatar_url ?? undefined;
+  const participantName = threadDoc?.meta.participant_name ?? active?.profile.display_name ?? "";
+  const participantAvatarUrl =
+    threadDoc?.meta.participant_avatar_url ?? active?.profile.avatar_url ?? undefined;
 
   return (
     <div className="grid grid-cols-[minmax(280px,30%)_1fr] h-screen">
       <aside className="border-r border-gray-200 bg-white overflow-y-auto">
         <div className="p-4 border-b border-gray-100">
           <div className="flex items-center justify-between gap-2">
-            <h1 className="text-lg font-semibold">Inbox</h1>
-            {inboxList !== null && (
+            <h1 className="text-lg font-semibold">Fans</h1>
+            {activePlatform !== null && (
               <RefreshButton
                 label="Refresh all"
-                onClick={() => api.refreshInbox(selectedAvatar, inboxList.platform)}
+                onClick={() => api.refreshInbox(selectedAvatar, activePlatform)}
               />
             )}
           </div>
-          {inboxList !== null && (
-            <div className="text-[11px] text-gray-400 mt-1">
-              {inboxList.platform} · updated {formatLastActivity(inboxList.updated_at)}
-            </div>
-          )}
+          <div className="text-[11px] text-gray-400 mt-1">{sortedFans.length} known</div>
         </div>
-        {!inboxLoaded ? (
+        {!fansLoaded ? (
           <div className="p-6 text-sm text-gray-500">loading…</div>
-        ) : threads.length === 0 ? (
-          <div className="p-6 text-sm text-gray-500">No threads scraped yet</div>
+        ) : sortedFans.length === 0 ? (
+          <div className="p-6 text-sm text-gray-500">No fans tracked yet</div>
         ) : (
           <ul>
-            {threads.map((t) => {
-              const isActive = active !== null && active.thread_key === t.thread_key;
+            {sortedFans.map((f) => {
+              const isActive = active !== null && active.person_id === f.person_id;
+              const name = f.profile.display_name || f.identities[0]?.handle || f.person_id;
               return (
-                <li key={t.thread_key}>
+                <li key={f.person_id}>
                   <button
                     type="button"
-                    onClick={() => setActive(t)}
+                    onClick={() => setActive(f)}
                     className={`w-full text-left px-4 py-3 border-b border-gray-100 hover:bg-gray-50 flex items-start gap-3 ${
                       isActive ? "bg-blue-50" : ""
                     }`}
                   >
                     <AvatarBubble
-                      {...(t.avatar_url !== undefined ? { url: t.avatar_url } : {})}
-                      name={t.sender_name}
+                      {...(f.profile.avatar_url !== undefined ? { url: f.profile.avatar_url } : {})}
+                      name={name}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-0.5">
-                        <span
-                          className={`text-sm truncate ${
-                            t.unread === true ? "font-semibold" : "font-medium"
-                          }`}
-                        >
-                          {t.sender_name}
-                        </span>
-                        {t.unread === true && <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />}
+                        <span className="text-sm truncate font-medium">{name}</span>
+                        {f.profile.msg_count > 0 && (
+                          <span className="text-[10px] text-gray-500 bg-gray-100 rounded-full px-1.5 py-0.5 shrink-0">
+                            {f.profile.msg_count}
+                          </span>
+                        )}
                         <span className="ml-auto text-[11px] text-gray-400 shrink-0 whitespace-nowrap">
-                          {formatLastActivity(t.last_activity_ts)}
+                          {formatLastActivity(f.profile.last_seen_ts)}
                         </span>
                       </div>
-                      <div className="text-xs text-gray-600 line-clamp-1">{t.snippet}</div>
+                      <div className="text-xs text-gray-600 line-clamp-1">{f.profile.last_preview ?? ""}</div>
                     </div>
                   </button>
                 </li>
@@ -260,7 +251,7 @@ export function Inbox(): ReactElement {
       <section className="bg-gray-50 flex flex-col h-screen overflow-hidden">
         {active === null ? (
           <div className="flex-1 flex items-center justify-center text-sm text-gray-500">
-            Pick a thread to read.
+            Pick a fan to read.
           </div>
         ) : (
           <>
@@ -271,19 +262,17 @@ export function Inbox(): ReactElement {
               />
               <div>
                 <div className="font-semibold">{participantName}</div>
-                <div className="text-xs text-gray-500">{inboxList?.platform ?? ""}</div>
+                <div className="text-xs text-gray-500">{activePlatform ?? ""}</div>
               </div>
-              {inboxList !== null && active !== null && (
+              {activePlatform !== null && activeHandle !== null && (
                 <div className="ml-auto flex items-center gap-2">
                   <RefreshButton
                     label="Refresh"
-                    onClick={() => api.refreshThread(selectedAvatar, inboxList.platform, active.thread_key)}
+                    onClick={() => api.refreshThread(selectedAvatar, activePlatform, activeHandle)}
                   />
                   <RefreshButton
                     label="Deep validate"
-                    onClick={() =>
-                      api.deepRescrapeThread(selectedAvatar, inboxList.platform, active.thread_key)
-                    }
+                    onClick={() => api.deepRescrapeThread(selectedAvatar, activePlatform, activeHandle)}
                   />
                 </div>
               )}
