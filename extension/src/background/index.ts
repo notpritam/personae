@@ -2,7 +2,7 @@
 // Service-worker entry. Owns the WsClient singleton and routes outbound_reply to the active Business Suite tab.
 
 import { WsClient } from "./ws-client.js";
-import { ensureInboxTab, startInboxTabSupervisor, getTrackedTabId } from "./inbox-tab.js";
+import { ensureAllTabs, startTabSupervisor, getInboxTabId, getHomeTabId } from "./tab-supervisor.js";
 import { spawnWorkerTab, isWorkerTab } from "./worker-tabs.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
@@ -31,8 +31,8 @@ async function boot(): Promise<void> {
   });
   client.start();
   log.info("background: ws client started");
-  startInboxTabSupervisor();
-  log.info("background: inbox-tab supervisor started");
+  startTabSupervisor();
+  log.info("background: tab supervisor started");
 }
 
 async function forwardToContentScript(msg: OutboundReplyMsg): Promise<void> {
@@ -135,8 +135,17 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === KEEPALIVE_ALARM) {
     void ensureConnected();
   } else if (alarm.name === REFRESH_ALARM) {
-    void refreshInboxTab();
+    void refreshAllTabs();
   }
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "personae-keepalive") return;
+  log.info("background: keepalive port connected", { senderTabId: port.sender?.tab?.id });
+  if (!client) void boot();
+  port.onDisconnect.addListener(() => {
+    log.info("background: keepalive port disconnected", { senderTabId: port.sender?.tab?.id });
+  });
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -175,21 +184,28 @@ async function ensureConnected(): Promise<void> {
   }
 }
 
-async function refreshInboxTab(): Promise<void> {
-  const id = getTrackedTabId();
-  log.info("background: refreshInboxTab", { trackedTabId: id });
-  if (id === null) {
-    // No tab tracked yet — make sure one exists.
-    await ensureInboxTab();
-    return;
+async function refreshAllTabs(): Promise<void> {
+  const inboxId = getInboxTabId();
+  const homeId = getHomeTabId();
+  log.info("refresh: tick", { inboxId, homeId });
+  if (inboxId !== null) {
+    try {
+      await chrome.tabs.reload(inboxId);
+      log.info("refresh: inbox reloaded", { tabId: inboxId });
+    } catch (err) {
+      log.warn("refresh: inbox reload failed", { tabId: inboxId, err: String(err) });
+    }
   }
-  try {
-    log.info("background: reloading inbox tab", { tabId: id });
-    await chrome.tabs.reload(id);
-  } catch (err) {
-    log.warn("refresh-inbox: reload failed; re-ensuring tab", err);
-    await ensureInboxTab();
+  if (homeId !== null) {
+    try {
+      await chrome.tabs.reload(homeId);
+      log.info("refresh: home reloaded", { tabId: homeId });
+    } catch (err) {
+      log.warn("refresh: home reload failed", { tabId: homeId, err: String(err) });
+    }
   }
+  // Ensure both tabs exist after reload (in case one was closed between alarms).
+  await ensureAllTabs();
 }
 
 void scheduleAlarms();

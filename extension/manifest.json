@@ -8,7 +8,10 @@
   "background": { "service_worker": "src/background/index.ts", "type": "module" },
   "content_scripts": [
     {
-      "matches": ["https://business.facebook.com/latest/inbox/*"],
+      "matches": [
+        "https://business.facebook.com/latest/inbox/*",
+        "https://business.facebook.com/latest/home*"
+      ],
       "js": ["src/content/business-suite.ts"],
       "run_at": "document_idle"
     }
