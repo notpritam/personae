@@ -3,7 +3,7 @@
   "name": "Personae Bridge",
   "version": "0.0.1",
   "description": "Bridges Meta Business Suite messages to the local personae server.",
-  "permissions": ["storage", "tabs"],
+  "permissions": ["storage", "tabs", "alarms"],
   "host_permissions": ["https://business.facebook.com/*", "http://127.0.0.1:7878/*"],
   "background": { "service_worker": "src/background/index.ts", "type": "module" },
   "content_scripts": [

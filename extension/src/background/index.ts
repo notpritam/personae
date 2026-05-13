@@ -2,7 +2,7 @@
 // Service-worker entry. Owns the WsClient singleton and routes outbound_reply to the active Business Suite tab.
 
 import { WsClient } from "./ws-client.js";
-import { startInboxTabSupervisor } from "./inbox-tab.js";
+import { ensureInboxTab, startInboxTabSupervisor, getTrackedTabId } from "./inbox-tab.js";
 import { getSecret } from "../shared/storage.js";
 import type { ConnState } from "./ws-client.js";
 import type { OutboundReplyMsg, WsMessage } from "@personae/extension-bridge";
@@ -84,4 +84,62 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return false;
 });
 
+const KEEPALIVE_ALARM = "personae-keepalive";
+const REFRESH_ALARM = "personae-inbox-refresh";
+
+// Register listeners at top level so they survive SW termination.
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === KEEPALIVE_ALARM) {
+    void ensureConnected();
+  } else if (alarm.name === REFRESH_ALARM) {
+    void refreshInboxTab();
+  }
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void scheduleAlarms();
+  void boot();
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  void scheduleAlarms();
+  void boot();
+});
+
+async function scheduleAlarms(): Promise<void> {
+  // 0.5 = 30s. MV3 floor for unpacked is 30s; production floor is 60s — fine either way.
+  await chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
+  await chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: 5 });
+}
+
+async function ensureConnected(): Promise<void> {
+  // If client missing OR not connected, re-boot. boot() reads the latest
+  // secret from storage and starts a fresh WsClient if needed.
+  if (!client) {
+    await boot();
+    return;
+  }
+  if (lastState !== "connected" && lastState !== "connecting") {
+    // Nudge the client to retry — start() is idempotent (it triggers connect()
+    // which checks readyState).
+    client.start();
+  }
+}
+
+async function refreshInboxTab(): Promise<void> {
+  const id = getTrackedTabId();
+  if (id === null) {
+    // No tab tracked yet — make sure one exists.
+    await ensureInboxTab();
+    return;
+  }
+  try {
+    await chrome.tabs.reload(id);
+  } catch (err) {
+    console.warn("[personae] refresh-inbox: reload failed; re-ensuring tab", err);
+    await ensureInboxTab();
+  }
+}
+
+void scheduleAlarms();
 void boot();

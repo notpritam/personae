@@ -101,3 +101,7 @@ export function stopInboxTabSupervisor(): void {
     reopenTimer = null;
   }
 }
+
+export function getTrackedTabId(): number | null {
+  return trackedTabId;
+}
