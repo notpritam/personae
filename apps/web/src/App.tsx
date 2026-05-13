@@ -13,6 +13,7 @@ import { Timeline } from "./routes/timeline.js";
 import { Memory } from "./routes/memory.js";
 import { Family } from "./routes/family.js";
 import { Inbox } from "./routes/inbox.js";
+import { Playground } from "./routes/playground.js";
 import { Approvals } from "./routes/approvals.js";
 import { Content } from "./routes/content.js";
 import { Connections } from "./routes/connections.js";
@@ -29,6 +30,7 @@ export function App(): ReactElement {
         <Route path="/memory" element={<Memory />} />
         <Route path="/family" element={<Family />} />
         <Route path="/inbox" element={<Inbox />} />
+        <Route path="/playground" element={<Playground />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/content" element={<Content />} />
         <Route path="/connections" element={<Connections />} />

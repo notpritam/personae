@@ -176,6 +176,11 @@ export interface FanListEntry {
   identities: FanIdentity[];
 }
 
+export interface PlaygroundTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
 export const api = {
   getHealth: (): Promise<{ ok: boolean; version: string }> => req("/health"),
   getConfig: (): Promise<PersonaeConfig> => req("/config"),
@@ -393,6 +398,19 @@ export const api = {
     }),
   getFanContext: (name: string, personId: string): Promise<{ body: string }> =>
     req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/context`),
+
+  // Playground — operator-driven simulated reply. Stateless, does NOT mutate
+  // chat.jsonl, facts.md, or anything else. Returns the prompt too for
+  // transparency.
+  playgroundReply: (
+    name: string,
+    personId: string,
+    messages: PlaygroundTurn[],
+  ): Promise<{ reply: string; prompt: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/playground/reply`, {
+      method: "POST",
+      body: JSON.stringify({ person_id: personId, messages }),
+    }),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

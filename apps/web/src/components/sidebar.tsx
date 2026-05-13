@@ -46,6 +46,7 @@ export function Sidebar({
 
         <SectionLabel>Output</SectionLabel>
         <SidebarNavItem to="/content" icon={<GridIcon />} label="Content" />
+        <SidebarNavItem to="/playground" icon={<PlaygroundIcon />} label="Playground" />
 
         <SectionLabel>Comms</SectionLabel>
         <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" />
@@ -189,6 +190,18 @@ function MemoryIcon(): ReactElement {
       <path d="M6 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2" />
       <path d="M9 8h6" />
       <path d="M9 12h6" />
+    </svg>
+  );
+}
+
+function PlaygroundIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M5 4h14v12H5z" />
+      <path d="M5 16v3h14v-3" />
+      <path d="M9 9h6" />
+      <path d="M9 12h4" />
+      <circle cx="17" cy="20.5" r="0.6" fill="currentColor" />
     </svg>
   );
 }
