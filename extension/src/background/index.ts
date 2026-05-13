@@ -84,6 +84,50 @@ async function dispatchRefresh(msg: RefreshRequestMsg): Promise<void> {
     else log.warn("background: no worker tab for deep_rescrape", { thread_key: msg.thread_key });
     return;
   }
+  if (msg.scope === "post" || msg.scope === "deep_post") {
+    if (msg.thread_key === undefined) {
+      log.warn("background: refresh_request scope=post without thread_key");
+      return;
+    }
+    const tabId = await findCommentsMonitorTabId();
+    if (tabId === null) {
+      log.warn("background: no comments-monitor tab for post refresh", { meta_post_id: msg.thread_key });
+      return;
+    }
+    try {
+      await chrome.tabs.sendMessage(tabId, {
+        kind: "refresh_post",
+        meta_post_id: msg.thread_key,
+        deep: msg.scope === "deep_post",
+      });
+      log.info("background: dispatched refresh_post", { tabId, meta_post_id: msg.thread_key });
+    } catch (err) {
+      log.warn("background: refresh_post dispatch failed", { err: String(err) });
+    }
+    return;
+  }
+}
+
+const COMMENTS_INBOX_URL_PATTERN = "https://business.facebook.com/latest/inbox/instagram*";
+
+// Locate the comments-monitor tab. Skip /inbox/instagram_direct (DMs).
+async function findCommentsMonitorTabId(): Promise<number | null> {
+  try {
+    const tabs = await chrome.tabs.query({ url: COMMENTS_INBOX_URL_PATTERN });
+    for (const t of tabs) {
+      if (typeof t.id !== "number" || !t.url) continue;
+      try {
+        const path = new URL(t.url).pathname;
+        if (path.startsWith("/latest/inbox/instagram_direct")) continue;
+        return t.id;
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
 }
 
 log.info("background: module loaded");

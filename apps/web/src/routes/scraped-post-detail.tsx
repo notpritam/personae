@@ -96,20 +96,30 @@ export function ScrapedPostDetail(): ReactElement {
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b border-gray-200 px-8 py-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
           <Link to="/scraped-posts" className="text-sm text-gray-600 hover:text-gray-900">
             ← Posts
           </Link>
-          {meta.post_url !== null && (
-            <a
-              href={meta.post_url}
-              target="_blank"
-              rel="noreferrer"
-              className="text-xs text-blue-600 hover:underline"
-            >
-              Open on Instagram ↗
-            </a>
-          )}
+          <div className="flex items-center gap-2">
+            <RefreshButton
+              label="Refresh"
+              onClick={() => api.refreshScrapedPost(selectedAvatar, meta.post_id)}
+            />
+            <RefreshButton
+              label="Deep validate"
+              onClick={() => api.deepRefreshScrapedPost(selectedAvatar, meta.post_id)}
+            />
+            {meta.post_url !== null && (
+              <a
+                href={meta.post_url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-blue-600 hover:underline"
+              >
+                Open on Instagram ↗
+              </a>
+            )}
+          </div>
         </div>
       </header>
 
@@ -210,6 +220,43 @@ export function ScrapedPostDetail(): ReactElement {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+function RefreshButton({ label, onClick }: { label: string; onClick: () => Promise<unknown> }): ReactElement {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const handle = async (): Promise<void> => {
+    if (busy) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      await onClick();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      // 3s lockout matches the inbox refresh buttons.
+      setTimeout(() => setBusy(false), 3_000);
+    }
+  };
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => void handle()}
+        disabled={busy}
+        className="text-xs px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-50 inline-flex items-center gap-1.5"
+      >
+        {busy && (
+          <span
+            aria-hidden
+            className="inline-block w-3 h-3 rounded-full border-2 border-gray-300 border-t-gray-600 animate-spin"
+          />
+        )}
+        <span>{label}</span>
+      </button>
+      {err !== null && <span className="text-[11px] text-red-500">{err}</span>}
     </div>
   );
 }

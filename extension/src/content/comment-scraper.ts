@@ -33,6 +33,9 @@ export interface ScrapedPostDetail {
   comments_count?: number;
   posted_at_text?: string;
   posted_at_utime?: number;
+  /** Account handle that owns the post (e.g. "_sasaki.rin"). Scraped from
+   *  the post-preview right pane in the detail view. */
+  owner_handle?: string;
   comments: ScrapedCommentEntry[];
   exhaustive: boolean;
 }
@@ -170,6 +173,123 @@ function parseLikesCountLabel(s: string): number {
   return parseInt(m[1].replace(/,/g, ""), 10);
 }
 
+// Parse human-readable IG dates ("3 May 2026", "9 May", "yesterday") to a
+// Unix-seconds timestamp. Falls back to undefined when we can't make sense
+// of it — the server already keeps the raw text in posted_at_text.
+function parseHumanDateToUtime(raw: string): number | undefined {
+  const s = raw.trim();
+  if (s.length === 0) return undefined;
+  // Day-Month-Year ("3 May 2026") and Day-Month ("9 May") variants.
+  const dmy = /^(\d{1,2})\s+([A-Za-z]+)(?:\s+(\d{4}))?$/.exec(s);
+  if (dmy) {
+    const day = parseInt(dmy[1] ?? "", 10);
+    const monthName = dmy[2] ?? "";
+    const yearStr = dmy[3];
+    const year = yearStr ? parseInt(yearStr, 10) : new Date().getUTCFullYear();
+    const monthIdx = [
+      "jan",
+      "feb",
+      "mar",
+      "apr",
+      "may",
+      "jun",
+      "jul",
+      "aug",
+      "sep",
+      "oct",
+      "nov",
+      "dec",
+    ].indexOf(monthName.slice(0, 3).toLowerCase());
+    if (monthIdx >= 0 && Number.isFinite(day)) {
+      const d = new Date(Date.UTC(year, monthIdx, day));
+      return Math.floor(d.getTime() / 1000);
+    }
+  }
+  // Last-resort: let Date.parse try. Returns NaN on failure.
+  const ms = Date.parse(s);
+  if (Number.isFinite(ms)) return Math.floor(ms / 1000);
+  return undefined;
+}
+
+// Right-pane post preview info — likes, posted_at, owner handle, real
+// caption. Living inside BizP13NInboxIGPostDetailView, after the video/img
+// element. This is the source of truth for post identity; the header
+// section (.fsm.fwn.fcg) often just says "Instagram video" with no caption.
+function scrapePostPreviewBlock(): {
+  caption?: string;
+  likes_count?: number;
+  posted_at_text?: string;
+  posted_at_utime?: number;
+  owner_handle?: string;
+} {
+  const detail = findDetailView();
+  if (!detail) return {};
+
+  // The right pane has a "likes + date" header div with class chain ending
+  // in .xnuq7ks.xyqdw3p. Inside it: ".x1faq86j.x117nqv4" (likes) and
+  // ".x17ddzgb.x3nfvp2.x18mqm2i" (date). After that container, an
+  // ".xmzs88n.x1iorvi4" span carries the owner handle, then a separate
+  // sibling span contains the caption.
+  const previewHeader = detail.querySelector<HTMLElement>(".xnuq7ks.xyqdw3p");
+  if (!previewHeader) return {};
+
+  // Likes — match any div inside the preview header whose text matches "N like(s)".
+  let likes_count: number | undefined;
+  const likeDivs = previewHeader.querySelectorAll<HTMLElement>("div");
+  for (const div of likeDivs) {
+    const t = text(div);
+    if (/\d/.test(t) && /like/i.test(t)) {
+      const n = parseLikesCountLabel(t);
+      if (n > 0 || /^0\s+/.test(t)) {
+        likes_count = n;
+        break;
+      }
+    }
+  }
+
+  // Date — sibling of the likes div in the same header. Usually a small
+  // muted ".x17ddzgb" div. We pick the first sibling div that ISN'T the
+  // likes one.
+  let posted_at_text: string | undefined;
+  for (const div of likeDivs) {
+    const t = text(div);
+    if (t.length > 0 && !/like/i.test(t)) {
+      posted_at_text = t;
+      break;
+    }
+  }
+  const posted_at_utime = posted_at_text ? parseHumanDateToUtime(posted_at_text) : undefined;
+
+  // Owner handle — the ".x1iorvi4" span lives outside the header but inside
+  // the same right-pane container.
+  const ownerEl = previewHeader.parentElement?.querySelector<HTMLElement>("span.x1iorvi4");
+  const owner_handle = text(ownerEl) || undefined;
+
+  // Caption — the span that comes AFTER the owner handle in the right pane.
+  // Structure (from operator's HTML):
+  //   <div header (likes+date) /><span owner /><span><span>caption</span></span>
+  let caption: string | undefined;
+  if (ownerEl) {
+    let sib = ownerEl.nextElementSibling;
+    while (sib !== null) {
+      const t = text(sib);
+      if (t.length > 0) {
+        caption = t;
+        break;
+      }
+      sib = sib.nextElementSibling;
+    }
+  }
+
+  return {
+    ...(caption !== undefined ? { caption } : {}),
+    ...(likes_count !== undefined ? { likes_count } : {}),
+    ...(posted_at_text !== undefined ? { posted_at_text } : {}),
+    ...(posted_at_utime !== undefined ? { posted_at_utime } : {}),
+    ...(owner_handle !== undefined ? { owner_handle } : {}),
+  };
+}
+
 function scrapeOneComment(row: HTMLElement): ScrapedCommentEntry | null {
   // Handle — innermost span inside the row's leading <a> with class chain
   // ending in .xt0b8zv.
@@ -260,25 +380,40 @@ export async function scrapeCurrentPostDetail(): Promise<ScrapedPostDetail | nul
   await waitForHydration();
 
   const header = scrapeHeaderStats();
+  const preview = scrapePostPreviewBlock();
   const media = scrapeMediaInfo();
   const exhaustive = await expandAllComments(detail);
   const { comments, raw } = scrapeComments();
+
+  // Prefer the right-pane preview values over the inbox-header values
+  // wherever both exist — the header often returns "Instagram video" and
+  // misses post-specific data we want.
+  const caption =
+    (preview.caption && preview.caption !== "Instagram video" ? preview.caption : header.caption) ||
+    header.caption;
+  const likes_count = preview.likes_count ?? header.likes_count;
+  const posted_at_text = preview.posted_at_text ?? header.posted_at_text;
 
   log.info("comment-scraper: pass complete", {
     meta_post_id: metaId,
     raw_rows: raw,
     comments: comments.length,
     exhaustive,
+    has_caption: caption.length > 0 && caption !== "Instagram video",
+    has_likes: likes_count !== undefined,
+    has_date: posted_at_text !== undefined,
   });
 
   return {
     meta_post_id: metaId,
-    caption: header.caption,
+    caption,
     ...(media.media_url !== undefined ? { media_url: media.media_url } : {}),
     ...(media.media_type !== undefined ? { media_type: media.media_type } : {}),
-    ...(header.likes_count !== undefined ? { likes_count: header.likes_count } : {}),
+    ...(likes_count !== undefined ? { likes_count } : {}),
     ...(header.comments_count !== undefined ? { comments_count: header.comments_count } : {}),
-    ...(header.posted_at_text !== undefined ? { posted_at_text: header.posted_at_text } : {}),
+    ...(posted_at_text !== undefined ? { posted_at_text } : {}),
+    ...(preview.posted_at_utime !== undefined ? { posted_at_utime: preview.posted_at_utime } : {}),
+    ...(preview.owner_handle !== undefined ? { owner_handle: preview.owner_handle } : {}),
     comments,
     exhaustive,
   };

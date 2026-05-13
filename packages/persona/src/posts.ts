@@ -48,22 +48,26 @@ export interface PostState {
   last_comment_scrape_at: string | null;
 }
 
-// Build a stable id from the most reliable identifying bits the scraper has.
-// media_url alone is unstable (CDN URLs rotate). posted_at_utime alone is
-// unstable across edits. Combining the two gives ~99% stability while
-// staying entirely scraper-friendly (no Meta internal id needed).
+// Stable id strategy:
+//   1. If we have Meta's selected_item_id (only present after the monitor
+//      has clicked into the post detail), use that directly. It's globally
+//      unique within Instagram and identical across scrape passes.
+//   2. Otherwise fall back to a sha256 hash of (cleaned media URL +
+//      posted_at_utime + caption[:60]). Used only when we have no detail
+//      scrape yet — rare with the new flow that drops the list-snapshot
+//      WS push entirely.
 export function computePostId(input: {
-  media_url: string | null;
-  posted_at_utime: number | null;
+  meta_post_id?: string | null;
+  media_url?: string | null;
+  posted_at_utime?: number | null;
   caption: string;
 }): string {
-  // Strip the auth/query suffix from CDN URLs so the same post produces the
-  // same hash across scrapes (Meta rotates oh/oe params).
+  if (input.meta_post_id !== undefined && input.meta_post_id !== null && input.meta_post_id.length > 0) {
+    return "post_" + input.meta_post_id;
+  }
   const cleanedMedia = (input.media_url ?? "").split("?")[0] ?? "";
   const seed = `${cleanedMedia}|${input.posted_at_utime ?? ""}|${input.caption.slice(0, 60)}`;
   const hash = createHash("sha256").update(seed).digest("hex");
-  // base32-ish lowercase — 16 chars of hex is plenty for collision avoidance
-  // at the scale of one creator's posts.
   return "post_" + hash.slice(0, 16);
 }
 
@@ -133,11 +137,15 @@ export async function writePostContext(
 // row). Caller is responsible for the SQLite mirror.
 export interface UpsertPostInput {
   platform: string;
+  /** Meta's selected_item_id — when set, becomes the post_id directly. */
+  meta_post_id?: string | null;
   post_url?: string | null;
   media_url?: string | null;
   thumbnail_url?: string | null;
   media_type?: PostMediaType;
   caption: string;
+  /** When set, overrides operator-facing account handle (e.g. "_sasaki.rin"). */
+  owner_handle?: string | null;
   likes_count: number;
   comments_count: number;
   posted_at_text: string;
@@ -150,12 +158,17 @@ export async function upsertPost(
   input: UpsertPostInput,
 ): Promise<{ meta: PostMetadata; created: boolean }> {
   const postId = computePostId({
+    meta_post_id: input.meta_post_id ?? null,
     media_url: input.media_url ?? null,
     posted_at_utime: input.posted_at_utime ?? null,
     caption: input.caption,
   });
   const now = new Date().toISOString();
   const existing = await readPostMetadata(avatarName, input.platform, postId);
+  // Prefer a non-"Instagram video" caption from the right-pane scrape over
+  // an older header-derived one. The boolean-OR keeps the previous value if
+  // the new input is empty.
+  const newCaption = input.caption || existing?.caption || "";
   const meta: PostMetadata = {
     schema_version: 1,
     post_id: postId,
@@ -164,7 +177,12 @@ export async function upsertPost(
     media_url: input.media_url ?? existing?.media_url ?? null,
     thumbnail_url: input.thumbnail_url ?? existing?.thumbnail_url ?? null,
     media_type: input.media_type ?? existing?.media_type ?? "unknown",
-    caption: input.caption || existing?.caption || "",
+    caption:
+      newCaption !== "Instagram video" && newCaption !== ""
+        ? newCaption
+        : existing?.caption && existing.caption !== "Instagram video"
+          ? existing.caption
+          : newCaption,
     likes_count: input.likes_count,
     comments_count: input.comments_count,
     posted_at_text: input.posted_at_text || existing?.posted_at_text || "",

@@ -23,7 +23,7 @@ import { home as homeRoute } from "./routes/home.js";
 import { playground as playgroundRoute } from "./routes/playground.js";
 import { rules as rulesRoute } from "./routes/rules.js";
 import { makeApprovalsRoute } from "./routes/approvals.js";
-import { postsList as postsListRoute } from "./routes/posts-list.js";
+import { postsList as postsListRoute, mountPostsRefresh } from "./routes/posts-list.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
 import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
@@ -266,96 +266,25 @@ async function main(): Promise<void> {
           }
         })();
       },
-      onInstagramPosts: (m) => {
-        // P1: persist each post as metadata.json + mirror into post_index +
-        // append a row to post_stats_history. No comment scraping yet.
-        void (async () => {
-          const db = getIdentityDb();
-          const platform = "instagram";
-          for (const entry of m.posts) {
-            try {
-              const { meta, created } = await upsertPost(paired, {
-                platform,
-                caption: entry.caption,
-                likes_count: entry.likes_count ?? 0,
-                comments_count: entry.comments_count ?? 0,
-                posted_at_text: entry.posted_at_text ?? entry.last_activity_text ?? "",
-                ...(entry.posted_at_utime !== undefined ? { posted_at_utime: entry.posted_at_utime } : {}),
-                ...(entry.thumbnail_url !== undefined ? { thumbnail_url: entry.thumbnail_url } : {}),
-                ...(entry.post_url !== undefined ? { post_url: entry.post_url } : {}),
-                ...(entry.media_url !== undefined ? { media_url: entry.media_url } : {}),
-                ...(entry.media_type !== undefined ? { media_type: entry.media_type } : {}),
-              });
-
-              if (db) {
-                const postedIso =
-                  meta.posted_at_iso ??
-                  (meta.posted_at_utime !== null
-                    ? new Date(meta.posted_at_utime * 1000).toISOString()
-                    : null);
-                db.prepare(
-                  `INSERT INTO post_index
-                     (post_id, avatar_id, platform, post_url, media_url, thumbnail_url,
-                      media_type, caption, posted_at_iso, posted_at_utime,
-                      first_scraped_at, last_scraped_at, likes_count, comments_count)
-                   VALUES (@post_id, @avatar_id, @platform, @post_url, @media_url, @thumbnail_url,
-                     @media_type, @caption, @posted_at_iso, @posted_at_utime,
-                     @first_scraped_at, @last_scraped_at, @likes_count, @comments_count)
-                   ON CONFLICT(post_id) DO UPDATE SET
-                     post_url       = excluded.post_url,
-                     media_url      = excluded.media_url,
-                     thumbnail_url  = excluded.thumbnail_url,
-                     media_type     = excluded.media_type,
-                     caption        = excluded.caption,
-                     posted_at_iso  = excluded.posted_at_iso,
-                     posted_at_utime= excluded.posted_at_utime,
-                     last_scraped_at= excluded.last_scraped_at,
-                     likes_count    = excluded.likes_count,
-                     comments_count = excluded.comments_count`,
-                ).run({
-                  post_id: meta.post_id,
-                  avatar_id: paired,
-                  platform,
-                  post_url: meta.post_url,
-                  media_url: meta.media_url,
-                  thumbnail_url: meta.thumbnail_url,
-                  media_type: meta.media_type,
-                  caption: meta.caption,
-                  posted_at_iso: postedIso,
-                  posted_at_utime: meta.posted_at_utime,
-                  first_scraped_at: meta.first_scraped_at,
-                  last_scraped_at: meta.last_scraped_at,
-                  likes_count: meta.likes_count,
-                  comments_count: meta.comments_count,
-                });
-                db.prepare(
-                  `INSERT OR REPLACE INTO post_stats_history
-                     (post_id, scraped_at, likes_count, comments_count)
-                   VALUES (?, ?, ?, ?)`,
-                ).run(meta.post_id, meta.last_scraped_at, meta.likes_count, meta.comments_count);
-              }
-              if (created)
-                info("posts.created", { post_id: meta.post_id, caption: meta.caption.slice(0, 40) });
-            } catch (err) {
-              warn("posts.upsert_failed", {
-                err: String(err instanceof Error ? err.message : err),
-                caption: entry.caption.slice(0, 40),
-              });
-            }
-          }
-        })();
+      onInstagramPosts: (_m) => {
+        // List-snapshot is no longer persisted — the monitor uses it purely
+        // to drive the per-post click loop. Each detail snapshot is the
+        // source of truth for a post (it carries the stable meta_post_id).
+        // Keeping the callback wired so we get a log line per pass.
+        info("posts.list_received", { count: _m.posts.length });
       },
       onInstagramPostDetail: (m) => {
-        // P2: a single post's full detail + comments. We upsert the post
-        // metadata (richer than the list-snapshot version — real caption,
-        // direct media URL, accurate likes/comments), then write the
-        // comments.jsonl + mirror into comment_index.
+        // P2: a single post's full detail + comments. This is the SOURCE OF
+        // TRUTH for a post — the list snapshot doesn't persist anything any
+        // more (no stable id available without clicking in). post_id is
+        // `post_${meta_post_id}` so list-pass and detail-pass agree.
         void (async () => {
           const db = getIdentityDb();
           const platform = "instagram";
           try {
-            const { meta } = await upsertPost(paired, {
+            const { meta, created } = await upsertPost(paired, {
               platform,
+              meta_post_id: m.meta_post_id,
               caption: m.caption,
               likes_count: m.likes_count ?? 0,
               comments_count: m.comments_count ?? 0,
@@ -366,27 +295,64 @@ async function main(): Promise<void> {
             });
 
             if (db) {
+              const postedIso =
+                meta.posted_at_iso ??
+                (meta.posted_at_utime !== null ? new Date(meta.posted_at_utime * 1000).toISOString() : null);
               db.prepare(
-                `UPDATE post_index SET
-                   meta_post_id   = ?,
-                   media_url      = COALESCE(?, media_url),
-                   media_type     = COALESCE(?, media_type),
-                   caption        = ?,
-                   likes_count    = ?,
-                   comments_count = ?,
-                   last_scraped_at= ?
-                 WHERE post_id = ?`,
-              ).run(
-                m.meta_post_id,
-                m.media_url ?? null,
-                m.media_type ?? null,
-                meta.caption,
-                meta.likes_count,
-                meta.comments_count,
-                meta.last_scraped_at,
-                meta.post_id,
-              );
+                `INSERT INTO post_index
+                   (post_id, avatar_id, platform, post_url, media_url, thumbnail_url,
+                    media_type, caption, posted_at_iso, posted_at_utime,
+                    first_scraped_at, last_scraped_at, likes_count, comments_count,
+                    meta_post_id)
+                 VALUES (@post_id, @avatar_id, @platform, @post_url, @media_url, @thumbnail_url,
+                   @media_type, @caption, @posted_at_iso, @posted_at_utime,
+                   @first_scraped_at, @last_scraped_at, @likes_count, @comments_count,
+                   @meta_post_id)
+                 ON CONFLICT(post_id) DO UPDATE SET
+                   meta_post_id   = excluded.meta_post_id,
+                   post_url       = COALESCE(excluded.post_url, post_index.post_url),
+                   media_url      = COALESCE(excluded.media_url, post_index.media_url),
+                   thumbnail_url  = COALESCE(excluded.thumbnail_url, post_index.thumbnail_url),
+                   media_type     = COALESCE(excluded.media_type, post_index.media_type),
+                   caption        = CASE
+                     WHEN excluded.caption != '' AND excluded.caption != 'Instagram video'
+                       THEN excluded.caption
+                     ELSE post_index.caption
+                   END,
+                   posted_at_iso  = COALESCE(excluded.posted_at_iso, post_index.posted_at_iso),
+                   posted_at_utime= COALESCE(excluded.posted_at_utime, post_index.posted_at_utime),
+                   last_scraped_at= excluded.last_scraped_at,
+                   likes_count    = excluded.likes_count,
+                   comments_count = excluded.comments_count`,
+              ).run({
+                post_id: meta.post_id,
+                avatar_id: paired,
+                platform,
+                post_url: meta.post_url,
+                media_url: meta.media_url,
+                thumbnail_url: meta.thumbnail_url,
+                media_type: meta.media_type,
+                caption: meta.caption,
+                posted_at_iso: postedIso,
+                posted_at_utime: meta.posted_at_utime,
+                first_scraped_at: meta.first_scraped_at,
+                last_scraped_at: meta.last_scraped_at,
+                likes_count: meta.likes_count,
+                comments_count: meta.comments_count,
+                meta_post_id: m.meta_post_id,
+              });
+              db.prepare(
+                `INSERT OR REPLACE INTO post_stats_history
+                   (post_id, scraped_at, likes_count, comments_count)
+                 VALUES (?, ?, ?, ?)`,
+              ).run(meta.post_id, meta.last_scraped_at, meta.likes_count, meta.comments_count);
             }
+            if (created)
+              info("posts.created_from_detail", {
+                post_id: meta.post_id,
+                meta_post_id: m.meta_post_id,
+                caption: meta.caption.slice(0, 60),
+              });
 
             // Resolve commenter handles → person_id when known (creating
             // person records on first sight, mirroring the DM pipeline).
@@ -541,6 +507,13 @@ async function main(): Promise<void> {
   perAvatar.route("/:name/state", state);
   perAvatar.route("/:name/assets", assets);
   perAvatar.route("/:name/posts", avatarPosts);
+  mountPostsRefresh(postsListRoute, {
+    pushRefresh: (m) => {
+      if (bridge) bridge.pushRefresh(m);
+      else if (paired) outboundQueue.enqueue(paired, m);
+      else warn("posts.refresh.no_extension_config", {});
+    },
+  });
   perAvatar.route("/:name/scraped-posts", postsListRoute);
   perAvatar.route("/:name/inbox", inboxRoute);
   perAvatar.route("/:name/home", homeRoute);

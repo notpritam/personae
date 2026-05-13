@@ -136,7 +136,10 @@ const HomeSnapshot = z.object({
 
 const RefreshRequest = z.object({
   type: z.literal("refresh_request"),
-  scope: z.enum(["all", "thread", "deep_thread"]),
+  scope: z.enum(["all", "thread", "deep_thread", "post", "deep_post"]),
+  /** For scope=thread/deep_thread, this is the DM thread_key (sender name).
+   *  For scope=post/deep_post, this is Meta's selected_item_id for the post
+   *  the operator wants re-scraped. */
   thread_key: z.string().optional(),
 });
 
@@ -196,6 +199,7 @@ const InstagramPostDetailSnapshot = z.object({
   comments_count: z.number().optional(),
   posted_at_text: z.string().optional(),
   posted_at_utime: z.number().optional(),
+  owner_handle: z.string().optional(),
   comments: z.array(InstagramCommentEntry),
   /** When true, the scraper expanded "View more comments" so this is the
    *  full thread. When false, only the comments visible above the fold. */

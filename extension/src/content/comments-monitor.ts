@@ -11,7 +11,9 @@ import { log } from "../shared/logger.js";
 import type { StatusWidget } from "./status-widget.js";
 import { scrapeCurrentPostDetail, waitForDetailView } from "./comment-scraper.js";
 
-const SCRAPE_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
+// TEMP: 60s while we exercise the pipeline end-to-end. Will bump back to
+// the planned 30min once we've watched a full pass land cleanly.
+const SCRAPE_INTERVAL_MS = 60 * 1000;
 const POST_LIST_ROW_SELECTOR = '[data-pagelet="BizP13NInboxCommentListView"] [class*="_at41"]';
 
 // Between-post settle time. After clicking a row, BS pushes the new
@@ -165,6 +167,45 @@ async function scrapeAllPostDetails(widget?: StatusWidget): Promise<number> {
   return scraped;
 }
 
+// One-off post refresh — operator clicked Refresh/Deep validate in the
+// dashboard. We mutate location.search to set selected_item_id and re-run
+// the per-post scrape sequence for that single post. Doesn't disturb the
+// 60s tick loop.
+async function refreshSinglePost(metaPostId: string, widget?: StatusWidget): Promise<void> {
+  const url = new URL(location.href);
+  const prev = url.searchParams.get("selected_item_id");
+  if (prev !== metaPostId) {
+    url.searchParams.set("selected_item_id", metaPostId);
+    // BS uses pushState routing; replace the URL without reload so the SPA
+    // notices the change.
+    history.replaceState(null, "", url.toString());
+    // Fire a popstate so the React router picks it up.
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+  await sleep(POST_HYDRATE_WAIT_MS);
+  const detail = await waitForDetailView();
+  if (!detail) {
+    log.warn("comments-monitor: refresh — detail view didn't mount", { meta_post_id: metaPostId });
+    return;
+  }
+  await sleep(POST_HYDRATE_WAIT_MS);
+  const result = await scrapeCurrentPostDetail();
+  if (!result) {
+    log.warn("comments-monitor: refresh — scrape returned null", { meta_post_id: metaPostId });
+    return;
+  }
+  widget?.recordActivity("post_refresh", `${result.comments.length}c · ${result.caption.slice(0, 30)}`);
+  try {
+    await chrome.runtime.sendMessage({ kind: "instagram_post_detail_snapshot", payload: result });
+    log.info("comments-monitor: refresh pushed", {
+      meta_post_id: metaPostId,
+      comments: result.comments.length,
+    });
+  } catch (e) {
+    log.warn("comments-monitor: refresh push failed", e);
+  }
+}
+
 export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void } {
   log.info("comments-monitor: started");
   widget?.setRole("comments_monitor", "scraping every 30min");
@@ -194,6 +235,26 @@ export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void 
   // First pass after the page settles (waiting on the virtual list to render).
   setTimeout(() => void tick(), 3_000);
   interval = setInterval(() => void tick(), SCRAPE_INTERVAL_MS);
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.kind !== "refresh_post") return false;
+    const metaPostId = typeof msg.meta_post_id === "string" ? msg.meta_post_id : "";
+    if (metaPostId.length === 0) {
+      sendResponse({ ok: false, reason: "no_meta_post_id" });
+      return true;
+    }
+    log.info("comments-monitor: refresh_post received", {
+      meta_post_id: metaPostId,
+      deep: msg.deep === true,
+    });
+    refreshSinglePost(metaPostId, widget)
+      .then(() => sendResponse({ ok: true }))
+      .catch((e) => {
+        log.warn("comments-monitor: refresh_post threw", e);
+        sendResponse({ ok: false, reason: String(e) });
+      });
+    return true; // async response
+  });
 
   return {
     stop: (): void => {

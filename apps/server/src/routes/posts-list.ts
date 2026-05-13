@@ -156,6 +156,43 @@ postsList.put("/:post_id/context", async (c) => {
   return c.json({ ok: true });
 });
 
+// Manual refresh — operator-triggered re-scrape of a single post. Looks up
+// the meta_post_id (Meta's selected_item_id) from post_index and pushes a
+// refresh_request to the extension. Wired via the inbox-refresh push deps
+// when mounted (see index.ts).
+export interface PostsRefreshDeps {
+  pushRefresh: (m: { type: "refresh_request"; scope: "post" | "deep_post"; thread_key?: string }) => void;
+}
+
+export function mountPostsRefresh(routes: typeof postsList, deps: PostsRefreshDeps): void {
+  routes.post("/:post_id/refresh", async (c) => {
+    const postId = decodeURIComponent(c.req.param("post_id"));
+    const db = getIdentityDb();
+    if (!db) return c.json({ error: "no_db" }, 500);
+    const row = db.prepare("SELECT meta_post_id FROM post_index WHERE post_id = ?").get(postId) as
+      | { meta_post_id: string | null }
+      | undefined;
+    if (!row || !row.meta_post_id) {
+      return c.json({ error: "no_meta_post_id_yet — wait for first detail scrape" }, 409);
+    }
+    deps.pushRefresh({ type: "refresh_request", scope: "post", thread_key: row.meta_post_id });
+    return c.json({ ok: true });
+  });
+  routes.post("/:post_id/deep-refresh", async (c) => {
+    const postId = decodeURIComponent(c.req.param("post_id"));
+    const db = getIdentityDb();
+    if (!db) return c.json({ error: "no_db" }, 500);
+    const row = db.prepare("SELECT meta_post_id FROM post_index WHERE post_id = ?").get(postId) as
+      | { meta_post_id: string | null }
+      | undefined;
+    if (!row || !row.meta_post_id) {
+      return c.json({ error: "no_meta_post_id_yet — wait for first detail scrape" }, 409);
+    }
+    deps.pushRefresh({ type: "refresh_request", scope: "deep_post", thread_key: row.meta_post_id });
+    return c.json({ ok: true });
+  });
+}
+
 postsList.get("/:post_id/comments", async (c) => {
   const name = c.get("avatarName");
   const postId = decodeURIComponent(c.req.param("post_id"));

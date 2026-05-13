@@ -692,6 +692,14 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/stats`),
   getScrapedPostComments: (name: string, postId: string): Promise<ScrapedCommentRow[]> =>
     req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/comments`),
+  refreshScrapedPost: (name: string, postId: string): Promise<{ ok: true }> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/refresh`, {
+      method: "POST",
+    }),
+  deepRefreshScrapedPost: (name: string, postId: string): Promise<{ ok: true }> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/deep-refresh`, {
+      method: "POST",
+    }),
 
   // Posts (operator-authored drafts — separate concept from scraped posts)
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
