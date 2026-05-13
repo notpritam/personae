@@ -13,7 +13,11 @@
 - `platform-badge.tsx` — Tiny color-coded pill for one social platform, used in lists / filters.
 - `platform-filter.tsx` — Multi-select platform toggle row built on `PlatformBadge`.
 - `connection-card.tsx` — Single platform tile on the Connections page; shows connector state and a Meta-only "Pair extension" CTA.
-- `home-header-card.tsx` — Persona header card for Home: avatar bubble, @name, tagline, timezone / locale, connector-summary chip.
+- `life-state-hero.tsx` — Primary "Right now" card on the Life dashboard. Wraps `<StatePanel>` with header / subtitle and the dashboard card chrome.
+- `identity-card.tsx` — Identity card on the Life dashboard. Avatar bubble, @name, tagline, connector-summary chip, and a definition list of timezone / locale / created / updated. Replaces the retired `home-header-card.tsx`.
+- `family-preview.tsx` — Compact "Family & relationships" preview on Home. Shows up to four `MemoryEntry` rows where `category === "relationships"`; "View all →" jumps to `/family`.
+- `timeline-preview.tsx` — Compact "Recent timeline" preview on Home. Top 5 events sorted by `date` desc; "View all →" jumps to `/timeline`.
+- `memory-highlights.tsx` — Compact "Memory highlights" preview on Home. Top 5 non-relationship `MemoryEntry` rows sorted by `updated_at` desc; "View all →" jumps to `/memory`.
 - `quick-actions-row.tsx` — Row of four primary actions on Home; only "Create Post" is live for Phase 7, the rest are disabled with a tooltip.
 - `todo-section.tsx` — Cross-platform to-do list for Home: pending approvals + unread DM counts per live connector.
 - `recent-activity-feed.tsx` — Cross-platform Home feed: merges DM threads from every live connector, sorts by last activity, renders the top 5 rows.

@@ -9,7 +9,7 @@ Each file is a top-level page rendered by the router in `App.tsx`. Authenticated
 
 - `onboarding.tsx` — welcome / API keys / preferences (3-screen wizard); also the destination for the extension "Pair extension" flow.
 - `avatar-wizard.tsx` — 5-step avatar creation wizard (identity → backstory → voice → face → schedule → review). Phase 1 only persists identity + backstory; voice/face/schedule are placeholder steps.
-- `home.tsx` — Persona-centric Home: composes `HomeHeaderCard`, `QuickActionsRow`, `TodoSection`, and `RecentActivityFeed` for the selected avatar.
+- `home.tsx` — Life dashboard. Top row: `LifeStateHero` + `IdentityCard`. Middle row: `FamilyPreview`, `TimelinePreview`, `MemoryHighlights`, `TodoSection`. Bottom row: `QuickActionsRow` + `RecentActivityFeed`.
 - `timeline.tsx` — Top-level Timeline page. Thin wrapper around `TimelineSection` for the selected avatar — life events as a chronological record.
 - `memory.tsx` — Top-level Memory page. Thin wrapper around `MemorySection` for the selected avatar — character self-knowledge across 8 canonical categories.
 - `family.tsx` — Top-level Family page. Category-pinned (`relationships`) view of `MemoryEntry` rows rendered as a card grid; inline add / edit / delete form posts to the memory API with `category: "relationships"` locked.
