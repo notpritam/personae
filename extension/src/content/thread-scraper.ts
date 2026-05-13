@@ -155,55 +155,70 @@ function findPrecedingTsLabel(messageEl: HTMLElement, region: HTMLElement): stri
   return undefined;
 }
 
-// Reliable direction signals (in priority order):
-//   1. Row container has "Sent"/"Delivered"/"Seen"/"Read" status leaf div → "out"
-//   2. Row container has class x13a6bvl (right-aligned, only the LAST outbound) → "out"
-//   3. Row contains an <img alt="..."> with a non-platform alt → "in"
+// Direction signals (in priority order):
+//   1. Row container has class x13a6bvl (right-aligned tail of outbound streak) → "out"
+//   2. Row container has class x1nhvcw1 (left-aligned tail of inbound streak) → "in"
+//   3. Row has "Sent"/"Delivered"/"Seen"/"Read" status leaf div → "out"
+//   4. Row contains an <img alt="..."> with a non-platform alt → "in"
+//   5. Geometric fallback: bubble's center sits on the right half of the
+//      message region → "out"; left half → "in".
 // Class-based bubble checks (xney33w / x3wr0uh) are NOT reliable — Meta reuses
 // the same colour classes for both directions in different surface contexts.
-// For continuation messages with none of these signals, inherit the most
-// recently detected direction (default "in" so the first bubble defaults to
-// inbound, which is overwhelmingly the common case for an unread thread).
+// Continuation messages in a streak typically have NEITHER alignment class
+// nor an avatar img (Meta only renders those on the tail). For these, the
+// per-bubble signal returns null and scrapeMessages does a bidirectional
+// inheritance pass — preferring the NEXT detected direction (the streak tail
+// is below the continuation bubbles), falling back to previous, then "in".
 const PLATFORM_ALTS = new Set(["Instagram", "Facebook", "Messenger", "WhatsApp", ""]);
 const STATUS_RE = /^(Sent|Delivered|Seen|Read)(\s.*)?$/;
 
 function findRowContainer(bubble: HTMLElement): HTMLElement | null {
   let node: HTMLElement | null = bubble;
   for (let i = 0; i < 10 && node !== null; i++) {
-    if (
-      node.classList.contains("xuk3077") &&
-      (node.classList.contains("x1nhvcw1") || node.classList.contains("x13a6bvl"))
-    ) {
-      return node;
-    }
+    if (node.classList.contains("xuk3077")) return node;
     node = node.parentElement;
   }
   return null;
 }
 
-function detectDirection(bubble: HTMLElement): "in" | "out" | null {
+function detectDirectionByGeometry(bubble: HTMLElement, region: HTMLElement): "in" | "out" | null {
+  const rect = bubble.getBoundingClientRect();
+  const regionRect = region.getBoundingClientRect();
+  if (rect.width < 10 || regionRect.width < 20) return null;
+  // If the bubble spans most of the region (≥80%) it isn't speech-bubble
+  // aligned — the data-message-id node is a full-width container instead.
+  // Skip geometry; rely on other signals.
+  if (rect.width / regionRect.width >= 0.8) return null;
+  const bubbleMid = (rect.left + rect.right) / 2;
+  const regionMid = (regionRect.left + regionRect.right) / 2;
+  return bubbleMid > regionMid ? "out" : "in";
+}
+
+function detectDirection(bubble: HTMLElement, region: HTMLElement): "in" | "out" | null {
   const row = findRowContainer(bubble);
-  if (row === null) return null;
+  if (row !== null) {
+    // Signal 1 + 2: alignment class on row
+    if (row.classList.contains("x13a6bvl")) return "out";
+    if (row.classList.contains("x1nhvcw1")) return "in";
 
-  // Signal 1: alignment class on row → outbound
-  if (row.classList.contains("x13a6bvl")) return "out";
+    // Signal 3: status text in a small leaf div → outbound
+    const divs = row.querySelectorAll<HTMLElement>("div");
+    for (const div of divs) {
+      if (div.children.length > 0) continue; // leaf only
+      const t = div.textContent?.trim() ?? "";
+      if (t.length > 0 && t.length < 30 && STATUS_RE.test(t)) return "out";
+    }
 
-  // Signal 2: status text in a small leaf div → outbound
-  const divs = row.querySelectorAll<HTMLElement>("div");
-  for (const div of divs) {
-    if (div.children.length > 0) continue; // leaf only
-    const t = div.textContent?.trim() ?? "";
-    if (t.length > 0 && t.length < 30 && STATUS_RE.test(t)) return "out";
+    // Signal 4: participant avatar in the row → inbound
+    const imgs = row.querySelectorAll<HTMLImageElement>("img.img");
+    for (const img of imgs) {
+      const alt = img.getAttribute("alt") ?? "";
+      if (alt.length > 0 && !PLATFORM_ALTS.has(alt)) return "in";
+    }
   }
 
-  // Signal 3: participant avatar in the row → inbound
-  const imgs = row.querySelectorAll<HTMLImageElement>("img.img");
-  for (const img of imgs) {
-    const alt = img.getAttribute("alt") ?? "";
-    if (alt.length > 0 && !PLATFORM_ALTS.has(alt)) return "in";
-  }
-
-  return null; // inherit
+  // Signal 5: geometric — speech bubbles align left vs right
+  return detectDirectionByGeometry(bubble, region);
 }
 
 // Scrolling the message region by setting `scrollTop` on the element matched
@@ -302,22 +317,47 @@ export interface ScrapeOptions {
 
 export function scrapeMessages(region: HTMLElement, options?: ScrapeOptions): ThreadMessage[] {
   const tail = options?.tail_limit === undefined ? TAIL_LIMIT : options.tail_limit;
-  const nodes = Array.from(region.querySelectorAll<HTMLElement>("[data-message-id]"));
+  const nodes = Array.from(region.querySelectorAll<HTMLElement>("[data-message-id]")).filter(
+    (n) => n.getAttribute("data-message-id") !== null,
+  );
+
+  // Pass 1: per-bubble detection (null when no signal fires).
+  const dirs: Array<"in" | "out" | null> = nodes.map((n) => detectDirection(n, region));
+
+  // Pass 2: bidirectional inheritance. Continuation bubbles in a streak share
+  // direction with the streak tail (which sits BELOW them and carries the
+  // alignment class / avatar img). Prefer next, fall back to previous, then
+  // default to "in".
+  for (let i = 0; i < dirs.length; i++) {
+    if (dirs[i] !== null) continue;
+    for (let j = i + 1; j < dirs.length; j++) {
+      if (dirs[j] !== null) {
+        dirs[i] = dirs[j];
+        break;
+      }
+    }
+    if (dirs[i] !== null) continue;
+    for (let j = i - 1; j >= 0; j--) {
+      if (dirs[j] !== null) {
+        dirs[i] = dirs[j];
+        break;
+      }
+    }
+    if (dirs[i] === null) dirs[i] = "in";
+  }
+
   const messages: ThreadMessage[] = [];
-  let currentDir: "in" | "out" = "in";
-  for (const node of nodes) {
-    const message_id = node.getAttribute("data-message-id");
-    if (!message_id) continue;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    const message_id = node.getAttribute("data-message-id")!;
     let txt = text(node);
-    const detected = detectDirection(node);
-    if (detected !== null) currentDir = detected;
     const ts_label = findPrecedingTsLabel(node, region);
     const image_url = extractImageUrl(node);
     if (txt.length === 0) {
       const stickerLabel = extractStickerLabel(node);
       if (stickerLabel !== undefined) txt = `[sticker: ${stickerLabel}]`;
     }
-    const entry: ThreadMessage = { message_id, dir: currentDir, text: txt };
+    const entry: ThreadMessage = { message_id, dir: dirs[i]!, text: txt };
     if (ts_label !== undefined) entry.ts_label = ts_label;
     if (image_url !== undefined) entry.image_url = image_url;
     messages.push(entry);
