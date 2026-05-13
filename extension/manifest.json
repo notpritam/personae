@@ -10,6 +10,7 @@
     {
       "matches": [
         "https://business.facebook.com/latest/inbox/all*",
+        "https://business.facebook.com/latest/inbox/instagram*",
         "https://business.facebook.com/latest/home*"
       ],
       "js": ["src/content/business-suite.ts"],
