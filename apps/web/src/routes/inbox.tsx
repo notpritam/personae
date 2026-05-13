@@ -104,6 +104,87 @@ function groupByTsLabel(messages: ScrapedThreadMessage[]): MessageGroup[] {
   return groups;
 }
 
+type RightTab = "chat" | "notes";
+
+interface NotesPaneProps {
+  avatar: string;
+  personId: string;
+}
+
+function NotesPane({ avatar, personId }: NotesPaneProps): ReactElement {
+  const [body, setBody] = useState<string>("");
+  const [loaded, setLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    setBody("");
+    setErr(null);
+    api
+      .getFanNotes(avatar, personId)
+      .then((r) => {
+        if (cancelled) return;
+        setBody(r.body);
+        setLoaded(true);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setErr(String(e instanceof Error ? e.message : e));
+        setLoaded(true);
+      });
+    return (): void => {
+      cancelled = true;
+    };
+  }, [avatar, personId]);
+
+  const handleSave = async (): Promise<void> => {
+    if (saving) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      await api.putFanNotes(avatar, personId, body);
+      setSavedAt(Date.now());
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full p-6 gap-3">
+      <div className="flex items-center gap-3">
+        <h2 className="text-sm font-semibold text-gray-700">Notes</h2>
+        <button
+          type="button"
+          onClick={() => {
+            void handleSave();
+          }}
+          disabled={saving || !loaded}
+          className="text-xs px-3 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+        {savedAt !== null && !saving && <span className="text-[11px] text-gray-400">saved</span>}
+        {err !== null && <span className="text-[11px] text-red-500">{err}</span>}
+      </div>
+      {!loaded ? (
+        <div className="text-sm text-gray-500">loading…</div>
+      ) : (
+        <textarea
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          className="flex-1 w-full p-3 border border-gray-200 rounded font-mono text-sm resize-none focus:outline-none focus:ring-1 focus:ring-blue-400"
+          placeholder="Operator scratchpad — markdown supported."
+        />
+      )}
+    </div>
+  );
+}
+
 export function Inbox(): ReactElement {
   const { selectedAvatar } = useAppShell();
   const [fans, setFans] = useState<FanListEntry[]>([]);
@@ -111,6 +192,7 @@ export function Inbox(): ReactElement {
   const [active, setActive] = useState<FanListEntry | null>(null);
   const [threadDoc, setThreadDoc] = useState<ScrapedThreadDoc | null>(null);
   const [threadLoaded, setThreadLoaded] = useState(false);
+  const [rightTab, setRightTab] = useState<RightTab>("chat");
 
   useEffect(() => {
     if (selectedAvatar === null) {
@@ -264,7 +346,7 @@ export function Inbox(): ReactElement {
                 <div className="font-semibold">{participantName}</div>
                 <div className="text-xs text-gray-500">{activePlatform ?? ""}</div>
               </div>
-              {activePlatform !== null && activeHandle !== null && (
+              {activePlatform !== null && activeHandle !== null && rightTab === "chat" && (
                 <div className="ml-auto flex items-center gap-2">
                   <RefreshButton
                     label="Refresh"
@@ -277,54 +359,74 @@ export function Inbox(): ReactElement {
                 </div>
               )}
             </header>
-            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
-              {!threadLoaded ? (
-                <div className="text-sm text-gray-500">loading…</div>
-              ) : threadDoc === null || threadDoc.messages.length === 0 ? (
-                <div className="text-sm text-gray-500">No messages logged for this thread yet.</div>
-              ) : (
-                groupByTsLabel(threadDoc.messages).map((group, gi) => (
-                  <div key={`group-${gi}`} className="space-y-2">
-                    {group.ts_label !== null && group.ts_label !== "" && (
-                      <div className="flex justify-center my-3">
-                        <span className="text-[11px] text-gray-400 uppercase tracking-wide">
-                          {group.ts_label}
-                        </span>
-                      </div>
-                    )}
-                    {group.items.map((m) => {
-                      const hasText = m.text.length > 0;
-                      const hasImage = m.image_url !== undefined && m.image_url.length > 0;
-                      return (
-                        <div
-                          key={m.message_id}
-                          className={`flex ${m.dir === "out" ? "justify-end" : "justify-start"}`}
-                        >
-                          <div
-                            className={`max-w-[70%] rounded-2xl overflow-hidden ${
-                              m.dir === "out"
-                                ? "bg-blue-500 text-white rounded-br-sm"
-                                : "bg-gray-200 text-gray-900 rounded-bl-sm"
-                            } ${hasImage && !hasText ? "p-0" : "px-3 py-2"}`}
-                          >
-                            {hasImage && (
-                              <a href={m.image_url} target="_blank" rel="noreferrer" className="block">
-                                <img src={m.image_url} alt="" className="max-w-full max-h-72 block" />
-                              </a>
-                            )}
-                            {hasText && (
-                              <div className={`text-sm whitespace-pre-wrap ${hasImage ? "px-3 py-2" : ""}`}>
-                                {m.text}
-                              </div>
-                            )}
-                          </div>
+            <nav className="border-b border-gray-200 bg-white px-6 flex gap-4 text-xs">
+              {(["chat", "notes"] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setRightTab(t)}
+                  className={`py-2 border-b-2 -mb-px ${
+                    rightTab === t
+                      ? "border-blue-500 text-gray-900 font-medium"
+                      : "border-transparent text-gray-500 hover:text-gray-700"
+                  }`}
+                >
+                  {t === "chat" ? "Chat" : "Notes"}
+                </button>
+              ))}
+            </nav>
+            {rightTab === "notes" ? (
+              <NotesPane avatar={selectedAvatar} personId={active.person_id} />
+            ) : (
+              <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+                {!threadLoaded ? (
+                  <div className="text-sm text-gray-500">loading…</div>
+                ) : threadDoc === null || threadDoc.messages.length === 0 ? (
+                  <div className="text-sm text-gray-500">No messages logged for this thread yet.</div>
+                ) : (
+                  groupByTsLabel(threadDoc.messages).map((group, gi) => (
+                    <div key={`group-${gi}`} className="space-y-2">
+                      {group.ts_label !== null && group.ts_label !== "" && (
+                        <div className="flex justify-center my-3">
+                          <span className="text-[11px] text-gray-400 uppercase tracking-wide">
+                            {group.ts_label}
+                          </span>
                         </div>
-                      );
-                    })}
-                  </div>
-                ))
-              )}
-            </div>
+                      )}
+                      {group.items.map((m) => {
+                        const hasText = m.text.length > 0;
+                        const hasImage = m.image_url !== undefined && m.image_url.length > 0;
+                        return (
+                          <div
+                            key={m.message_id}
+                            className={`flex ${m.dir === "out" ? "justify-end" : "justify-start"}`}
+                          >
+                            <div
+                              className={`max-w-[70%] rounded-2xl overflow-hidden ${
+                                m.dir === "out"
+                                  ? "bg-blue-500 text-white rounded-br-sm"
+                                  : "bg-gray-200 text-gray-900 rounded-bl-sm"
+                              } ${hasImage && !hasText ? "p-0" : "px-3 py-2"}`}
+                            >
+                              {hasImage && (
+                                <a href={m.image_url} target="_blank" rel="noreferrer" className="block">
+                                  <img src={m.image_url} alt="" className="max-w-full max-h-72 block" />
+                                </a>
+                              )}
+                              {hasText && (
+                                <div className={`text-sm whitespace-pre-wrap ${hasImage ? "px-3 py-2" : ""}`}>
+                                  {m.text}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
           </>
         )}
       </section>

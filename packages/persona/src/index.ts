@@ -52,3 +52,16 @@ export {
   identitiesOf,
 } from "./identity.js";
 export { readProfile, writeProfile, upsertProfile, type FanProfile } from "./profile.js";
+export { readNotes, writeNotes } from "./notes.js";
+export {
+  createPersonRecord,
+  readPersonRecord,
+  addFact,
+  updateFactStatus,
+  readTwoSection,
+  editOperatorBlock,
+  appendAutoBlock,
+  type TwoSectionFile,
+  type PersonRecord,
+} from "./people.js";
+export { parseFacts, renderFacts, FACT_BANLIST } from "./facts.js";

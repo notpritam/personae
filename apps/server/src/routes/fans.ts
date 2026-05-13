@@ -4,14 +4,23 @@
 // joins multi-platform identities under a single person_id, and exposes
 // the AI-readable profile + (future) facts/likes/etc.
 //
-//   GET /              -> FanListEntry[] (sorted by last_seen_ts desc)
-//   GET /:person_id    -> FanListEntry | 404
+//   GET /                       -> FanListEntry[] (sorted by last_seen_ts desc)
+//   GET /:person_id             -> FanListEntry | 404
+//   GET /:person_id/notes       -> { body: string }
+//   PUT /:person_id/notes       -> { ok: true }
 
 import { Hono } from "hono";
 import { readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { avatarDir, identitiesOf, readProfile, type FanProfile } from "@personae/persona";
+import {
+  avatarDir,
+  identitiesOf,
+  readNotes,
+  readProfile,
+  writeNotes,
+  type FanProfile,
+} from "@personae/persona";
 import { asPersonId } from "@personae/types";
 
 export const fans = new Hono<{ Variables: { avatarName: string } }>();
@@ -61,4 +70,22 @@ fans.get("/:person_id", async (c) => {
   const entry = await buildEntry(name, personIdRaw);
   if (!entry) return c.json({ error: "not_found" }, 404);
   return c.json(entry);
+});
+
+fans.get("/:person_id/notes", async (c) => {
+  const name = c.get("avatarName");
+  const personId = asPersonId(decodeURIComponent(c.req.param("person_id")));
+  const body = await readNotes(name, personId);
+  return c.json({ body });
+});
+
+fans.put("/:person_id/notes", async (c) => {
+  const name = c.get("avatarName");
+  const personId = asPersonId(decodeURIComponent(c.req.param("person_id")));
+  const payload = (await c.req.json()) as { body?: unknown };
+  if (typeof payload.body !== "string") {
+    return c.json({ error: "body must be a string" }, 400);
+  }
+  await writeNotes(name, personId, payload.body);
+  return c.json({ ok: true });
 });

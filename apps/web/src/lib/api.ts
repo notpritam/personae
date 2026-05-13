@@ -366,6 +366,13 @@ export const api = {
     req<FanListEntry>(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}`).catch(
       () => null,
     ),
+  getFanNotes: (name: string, personId: string): Promise<{ body: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/notes`),
+  putFanNotes: (name: string, personId: string, body: string): Promise<void> =>
+    req<{ ok: true }>(`/avatars/${encodeURIComponent(name)}/fans/${encodeURIComponent(personId)}/notes`, {
+      method: "PUT",
+      body: JSON.stringify({ body }),
+    }).then(() => undefined),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
