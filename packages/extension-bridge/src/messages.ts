@@ -25,6 +25,7 @@ const InboundDM = z.object({
   text: z.string(),
   marker_present: z.boolean(),
   occurred_at_ms: z.number(),
+  message_id: z.string().optional(),
 });
 
 const OutboundReply = z.object({

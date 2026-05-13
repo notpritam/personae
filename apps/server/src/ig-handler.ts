@@ -27,6 +27,7 @@ export async function processInboundDM(
     ts: new Date(dm.occurred_at_ms).toISOString(),
     dir: "in",
     text: dm.text,
+    ...(dm.message_id !== undefined ? { message_id: dm.message_id } : {}),
   });
 
   if (!opts.autoReply || !opts.replier || !opts.pushOutbound) return;

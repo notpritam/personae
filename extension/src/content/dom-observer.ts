@@ -41,11 +41,34 @@ export function startObserver(opts: ObserverOpts): () => void {
   const handle = readContactHandle();
   if (!display || !handle) return () => undefined;
 
-  // Seed seenIds with existing backlog bubbles so they are skipped.
+  // Seed seenIds with existing backlog bubbles AND replay each visible inbound
+  // bubble through onInbound. The crawler may have just clicked into a thread
+  // whose unread message is already in the DOM at attach time; without replay
+  // we would mark it seen and never forward it. Server dedups by message_id,
+  // so repeated passes across crawl cycles are safe.
   const seenIds = new Set<string>();
-  for (const bubble of findMessageBubbles(region)) {
+  const existingBubbles = findMessageBubbles(region);
+  for (const bubble of existingBubbles) {
     const id = getMessageId(bubble);
-    if (id) seenIds.add(id);
+    if (!id) continue;
+    seenIds.add(id);
+
+    if (isOutbound(bubble)) continue;
+    const text = extractMessageText(bubble);
+    if (!text && !bubble.querySelector("a")) continue;
+    if (text.includes(opts.marker)) continue;
+
+    opts.onInbound({
+      type: "inbound_dm",
+      platform: channel,
+      thread_url: location.href,
+      sender_handle: handle,
+      sender_display: display,
+      text,
+      marker_present: false,
+      occurred_at_ms: Date.now(),
+      message_id: id,
+    });
   }
 
   const observer = new MutationObserver((mutations) => {
@@ -75,6 +98,7 @@ export function startObserver(opts: ObserverOpts): () => void {
             text,
             marker_present: false,
             occurred_at_ms: Date.now(),
+            message_id: id,
           });
         }
       }

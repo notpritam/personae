@@ -15,6 +15,7 @@ export interface ThreadMessage {
   text: string;
   via: Platform;
   draft_id?: string;
+  message_id?: string;
 }
 
 export interface ThreadStatePatch {
@@ -82,14 +83,22 @@ export async function appendMessage(
   handle: string,
   msg: Omit<ThreadMessage, "via"> & { via?: Platform },
 ): Promise<ThreadMessage> {
+  const all = await readChat(avatarName, platform, handle);
+  // Dedup gate: if this message_id is already in chat.jsonl, short-circuit.
+  // The observer may replay visible bubbles on each attach; the server must be
+  // idempotent. msg_count must NOT bump on dedup hit.
+  if (msg.message_id !== undefined) {
+    const existing = all.find((m) => m.message_id === msg.message_id);
+    if (existing) return existing;
+  }
   const finalMsg: ThreadMessage = {
     ts: msg.ts,
     dir: msg.dir,
     text: msg.text,
     via: msg.via ?? platform,
     ...(msg.draft_id !== undefined ? { draft_id: msg.draft_id } : {}),
+    ...(msg.message_id !== undefined ? { message_id: msg.message_id } : {}),
   };
-  const all = await readChat(avatarName, platform, handle);
   await writeChat(avatarName, platform, handle, [...all, finalMsg]);
   const current = await readPlatformState(avatarName, platform, handle);
   const next: PlatformState = {
