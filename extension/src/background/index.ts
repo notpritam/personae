@@ -18,7 +18,11 @@ import {
   markActivity,
   maybeCloseIdle,
   startIdleAlarm,
+  startReaperAlarm,
+  reconcileFromStorage,
+  runReaperPass,
   THREAD_TAB_IDLE_ALARM,
+  WORKER_TAB_REAPER_ALARM,
   listWorkerTabs,
   closeWorkerTab,
 } from "./services/worker-tabs.js";
@@ -196,6 +200,10 @@ async function boot(): Promise<void> {
       void openBusinessSuiteTabs();
       startIdleAlarm();
       startTabValidator({ listWorkerTabs, closeWorkerTab });
+      startReaperAlarm();
+      // Re-attach to existing worker tabs from a prior SW lifetime, then
+      // respawn any intended sender whose tab is gone.
+      void reconcileFromStorage();
     }
   });
   client.onMessage((m) => {
@@ -465,6 +473,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     void maybeCloseIdle();
   } else if (alarm.name === TAB_VALIDATOR_ALARM) {
     void runValidationPass();
+  } else if (alarm.name === WORKER_TAB_REAPER_ALARM) {
+    void runReaperPass();
   }
 });
 
