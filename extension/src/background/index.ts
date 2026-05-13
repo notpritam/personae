@@ -49,13 +49,27 @@ async function findMonitorTabId(): Promise<number | null> {
   return null;
 }
 
-async function sendRefreshTo(tabId: number, kind: "refresh_now" | "deep_rescrape"): Promise<void> {
+async function sendRefreshTo(
+  tabId: number,
+  kind: "refresh_now" | "deep_rescrape",
+  extra?: Record<string, unknown>,
+): Promise<void> {
   try {
-    await chrome.tabs.sendMessage(tabId, { kind });
+    await chrome.tabs.sendMessage(tabId, { kind, ...extra });
     log.info("background: sent refresh to tab", { tabId, kind });
   } catch (err) {
     log.warn("background: refresh sendMessage failed", { tabId, kind, err: String(err) });
   }
+}
+
+async function waitForWorkerTab(sender: string, timeoutMs = 15_000): Promise<number | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const tabId = getTabIdForSender(sender);
+    if (tabId !== null) return tabId;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return null;
 }
 
 async function dispatchRefresh(msg: RefreshRequestMsg): Promise<void> {
@@ -80,9 +94,24 @@ async function dispatchRefresh(msg: RefreshRequestMsg): Promise<void> {
       log.warn("background: refresh_request scope=deep_thread without thread_key");
       return;
     }
-    const tabId = getTabIdForSender(msg.thread_key);
-    if (tabId !== null) await sendRefreshTo(tabId, "deep_rescrape");
-    else log.warn("background: no worker tab for deep_rescrape", { thread_key: msg.thread_key });
+    const sender = msg.thread_key;
+    let tabId = getTabIdForSender(sender);
+    if (tabId === null) {
+      // Worker tab may have been LRU-evicted (or never opened). Spawn one and
+      // give it time to claim + land on the right thread before kicking off
+      // the deep rescrape — otherwise the validator would land on whatever
+      // thread BS happened to last show and validate the wrong person.
+      log.info("background: deep_rescrape spawning worker tab", { sender });
+      await ensureWorkerTabs([sender]);
+      tabId = await waitForWorkerTab(sender);
+      if (tabId === null) {
+        log.warn("background: deep_rescrape — worker tab never registered", { sender });
+        return;
+      }
+      // Extra grace so thread-scraper has time to click the row + mount detail
+      await new Promise((r) => setTimeout(r, 2_500));
+    }
+    await sendRefreshTo(tabId, "deep_rescrape", { expected_sender: sender });
     return;
   }
   if (msg.scope === "comments_inbox") {

@@ -38,9 +38,32 @@ function countBubbles(region: HTMLElement): number {
   return region.querySelectorAll("[data-message-id]").length;
 }
 
-async function deepRescrape(): Promise<{ ok: boolean; count: number; reason?: string }> {
+async function deepRescrape(
+  expectedSender?: string,
+): Promise<{ ok: boolean; count: number; reason?: string }> {
   const region = findRegion();
   if (region === null) return { ok: false, count: 0, reason: "no_region" };
+
+  // Cross-thread guard BEFORE the expensive scroll-to-top loop. The worker
+  // tab the SW routed us to may currently be showing a different thread
+  // than the one the operator asked to validate (BS auto-switches; user
+  // navigated; tab landed on a stale URL). Bail rather than push
+  // messages under the wrong thread_key.
+  if (expectedSender !== undefined) {
+    const earlyHeader = scrapeHeader();
+    if (earlyHeader === null) return { ok: false, count: 0, reason: "no_header" };
+    if (earlyHeader.participant_name.trim().toLowerCase() !== expectedSender.trim().toLowerCase()) {
+      log.warn("chat-validator: open thread doesn't match expected sender — aborting", {
+        expected: expectedSender,
+        open: earlyHeader.participant_name,
+      });
+      return {
+        ok: false,
+        count: 0,
+        reason: `cross_thread: open=${earlyHeader.participant_name} expected=${expectedSender}`,
+      };
+    }
+  }
 
   // Step 2/3: scroll-to-top loop
   let prev = countBubbles(region);
@@ -66,6 +89,17 @@ async function deepRescrape(): Promise<{ ok: boolean; count: number; reason?: st
   // Step 5: full scrape (no tail)
   const header = scrapeHeader();
   if (header === null) return { ok: false, count: 0, reason: "no_header" };
+  // Re-verify after the scroll loop in case BS swapped threads mid-scrape.
+  if (
+    expectedSender !== undefined &&
+    header.participant_name.trim().toLowerCase() !== expectedSender.trim().toLowerCase()
+  ) {
+    return {
+      ok: false,
+      count: 0,
+      reason: `cross_thread_post_scroll: open=${header.participant_name} expected=${expectedSender}`,
+    };
+  }
   const all: ThreadMessage[] = scrapeMessages(region, { tail_limit: null });
 
   const payload: ThreadMessagesPayload = {
@@ -98,8 +132,9 @@ export function installChatValidator(): void {
   installed = true;
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.kind !== "deep_rescrape") return false;
-    log.info("chat-validator: deep_rescrape requested");
-    deepRescrape()
+    const expectedSender = typeof msg.expected_sender === "string" ? msg.expected_sender : undefined;
+    log.info("chat-validator: deep_rescrape requested", { expected_sender: expectedSender ?? null });
+    deepRescrape(expectedSender)
       .then((result) => sendResponse(result))
       .catch((err) => {
         log.warn("chat-validator: deep_rescrape threw", err);
