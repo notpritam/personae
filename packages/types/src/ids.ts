@@ -7,4 +7,13 @@ export type PersonId = string & { readonly __brand: "PersonId" };
 export const asAvatarId = (s: string): AvatarId => s as AvatarId;
 export const asPersonId = (s: string): PersonId => s as PersonId;
 
-export type Platform = "instagram" | "telegram" | "x" | "gmail" | "discord" | "playground" | "cli";
+export type Platform =
+  | "instagram"
+  | "facebook"
+  | "whatsapp"
+  | "telegram"
+  | "x"
+  | "gmail"
+  | "discord"
+  | "playground"
+  | "cli";
