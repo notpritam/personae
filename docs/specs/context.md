@@ -11,3 +11,4 @@ Each spec is the canonical reference for one subsystem (or the parent design acr
 - `2026-05-03-memory-store.md` — `@personae/memory` sub-spec
 - `2026-05-03-generation.md` — `@personae/generation` sub-spec
 - `2026-05-03-orchestrator.md` — `@personae/orchestrator` sub-spec
+- `2026-05-13-browser-extension-connector.md` — Phase 6 sub-spec: browser-extension Business Suite connector
