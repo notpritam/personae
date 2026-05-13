@@ -20,7 +20,15 @@ export type ApprovalStatus = "pending" | "sent" | "dismissed";
 
 export interface ApprovalCandidate {
   lens: string;
+  /** Joined preview of all messages — primary display field. For single-
+   *  message replies this is the entire content. For multi-message replies
+   *  it's a "\n\n"-joined preview while `messages` carries the actual
+   *  sendable list. Kept always-present for backwards compatibility. */
   text: string;
+  /** When set, the candidate is a burst of multiple short messages that
+   *  should be sent one-by-one with a small human-feel delay between each.
+   *  When unset, `text` is sent as a single message. */
+  messages?: string[];
   prompt: string;
   error?: string;
 }

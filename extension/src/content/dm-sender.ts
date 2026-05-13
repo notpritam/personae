@@ -48,17 +48,15 @@ async function typeInto(editor: HTMLElement, text: string): Promise<void> {
   await sleep(80);
 }
 
-async function performSend(
-  text: string,
-  expectedSender: string,
-): Promise<{ ok: boolean; reason?: string; sent_to?: string }> {
-  if (text.trim().length === 0) return { ok: false, reason: "empty_text" };
-  if (expectedSender.trim().length === 0) return { ok: false, reason: "no_expected_sender" };
-
-  // Cross-thread guard — refuse to send unless the conversation currently
-  // open in BS matches the recipient the server expects. Prevents sending
-  // the reply to the wrong fan if the worker tab navigated away or the
-  // operator clicked into a different thread between approval and send.
+function checkOpenThread(expectedSender: string):
+  | {
+      ok: true;
+      participant: string;
+    }
+  | {
+      ok: false;
+      reason: string;
+    } {
   const header = scrapeHeader();
   if (header === null) return { ok: false, reason: "no_thread_header" };
   const openName = header.participant_name.trim().toLowerCase();
@@ -73,7 +71,14 @@ async function performSend(
       reason: `wrong_thread_open: have='${header.participant_name}' want='${expectedSender}'`,
     };
   }
+  return { ok: true, participant: header.participant_name };
+}
 
+// Types a single message into the open thread's editor and clicks Submit.
+// Polls until the editor clears (BS's signal that the send was accepted)
+// or 3s passes. Caller is responsible for checkOpenThread before invoking.
+async function typeAndSubmit(text: string): Promise<{ ok: boolean; reason?: string }> {
+  if (text.trim().length === 0) return { ok: false, reason: "empty_text" };
   const editor = findEditor();
   if (!editor) return { ok: false, reason: "no_editor" };
 
@@ -83,31 +88,79 @@ async function performSend(
   const submit = findSubmit();
   if (!submit) return { ok: false, reason: "no_submit" };
 
-  // Sanity check that the editor now contains our text — if Lexical didn't
-  // accept the input, bail before clicking submit (sending blank or partial
-  // would be worse than not sending).
   const editorText = editor.textContent ?? "";
   if (!editorText.includes(text.slice(0, Math.min(20, text.length)))) {
     return { ok: false, reason: "editor_text_mismatch" };
   }
 
   submit.click();
-  log.info("dm-sender: clicked Submit", {
-    text_preview: text.slice(0, 40),
-    sent_to: header.participant_name,
-  });
+  log.info("dm-sender: clicked Submit", { text_preview: text.slice(0, 40) });
 
-  // Wait for the editor to clear, which is BS's signal that the message
-  // was accepted. 3s is generous; UI usually clears within 200-500ms.
   const deadline = Date.now() + 3_000;
   while (Date.now() < deadline) {
     await sleep(150);
     const stillThere = findEditor()?.textContent ?? "";
-    if (stillThere.trim().length === 0) return { ok: true, sent_to: header.participant_name };
+    if (stillThere.trim().length === 0) return { ok: true };
   }
-  // Editor didn't clear — message may or may not have sent. Report unknown
-  // so the operator can verify in the next scrape pass.
   return { ok: false, reason: "submit_timeout" };
+}
+
+// Picks a randomised delay between two messages in a burst. Tighter than
+// realistic-human typing on purpose — we don't want bursts to take too long
+// when the operator is waiting on the next inbound. 1.2-2.8s feels like
+// "typing fragments back-to-back" without dragging the UX.
+function burstDelayMs(): number {
+  return 1200 + Math.floor(Math.random() * 1600);
+}
+
+async function performSend(
+  payload: { text: string; messages?: string[] },
+  expectedSender: string,
+): Promise<{ ok: boolean; reason?: string; sent_to?: string; sent_count?: number }> {
+  if (expectedSender.trim().length === 0) return { ok: false, reason: "no_expected_sender" };
+
+  // Pick the actual send sequence. Single-message payloads stay on the
+  // cheap path (one type-and-submit); multi-message bursts iterate with a
+  // re-check of the cross-thread guard before each send so a tab switch
+  // mid-burst aborts cleanly with a partial-count.
+  const sequence: string[] =
+    Array.isArray(payload.messages) && payload.messages.length > 1 ? payload.messages : [payload.text];
+  if (sequence.length === 0 || sequence.every((s) => s.trim().length === 0)) {
+    return { ok: false, reason: "empty_payload" };
+  }
+
+  let sentCount = 0;
+  let participant = "";
+  for (let i = 0; i < sequence.length; i++) {
+    const guard = checkOpenThread(expectedSender);
+    if (!guard.ok) {
+      return {
+        ok: false,
+        reason: `${guard.reason} (sent ${sentCount}/${sequence.length})`,
+        sent_count: sentCount,
+      };
+    }
+    participant = guard.participant;
+
+    const result = await typeAndSubmit(sequence[i]!);
+    if (!result.ok) {
+      return {
+        ok: false,
+        reason: `${result.reason ?? "send_failed"} (sent ${sentCount}/${sequence.length})`,
+        sent_count: sentCount,
+      };
+    }
+    sentCount++;
+
+    // Inter-message pause, only if more to come.
+    if (i < sequence.length - 1) {
+      const wait = burstDelayMs();
+      log.info("dm-sender: burst pause", { idx: i + 1, of: sequence.length, wait_ms: wait });
+      await sleep(wait);
+    }
+  }
+
+  return { ok: true, sent_to: participant, sent_count: sentCount };
 }
 
 let installed = false;
@@ -119,11 +172,15 @@ export function installDmSender(): void {
     if (msg?.kind !== "send_reply") return false;
     const text = typeof msg.text === "string" ? msg.text : "";
     const expectedSender = typeof msg.expected_sender === "string" ? msg.expected_sender : "";
+    const messages = Array.isArray(msg.messages)
+      ? (msg.messages.filter((m: unknown) => typeof m === "string") as string[])
+      : undefined;
     log.info("dm-sender: send_reply received", {
       text_preview: text.slice(0, 40),
       expected_sender: expectedSender,
+      burst_count: messages?.length ?? 1,
     });
-    performSend(text, expectedSender)
+    performSend({ text, ...(messages !== undefined ? { messages } : {}) }, expectedSender)
       .then((result) => sendResponse(result))
       .catch((err) => {
         log.warn("dm-sender: performSend threw", err);

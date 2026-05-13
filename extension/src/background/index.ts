@@ -156,7 +156,8 @@ async function dispatchOutboundReply(m: OutboundReplyMsg): Promise<void> {
       kind: "send_reply",
       text: m.text,
       expected_sender: m.sender_handle,
-    })) as { ok?: boolean; reason?: string };
+      ...(Array.isArray(m.messages) && m.messages.length > 1 ? { messages: m.messages } : {}),
+    })) as { ok?: boolean; reason?: string; sent_count?: number };
     log.info("background: send_reply result", { sender: m.sender_handle, result });
     reportSendResult(m.platform, m.sender_handle, result?.ok === true, result?.reason);
   } catch (e) {

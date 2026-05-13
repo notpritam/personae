@@ -34,6 +34,11 @@ const OutboundReply = z.object({
   thread_url: z.string(),
   sender_handle: z.string(),
   text: z.string().min(1).max(2000),
+  /** When set with length ≥ 2, the reply is a burst of multiple short
+   *  messages — extension types + submits each one with a small jittered
+   *  delay between them. `text` is the joined preview for chat.jsonl /
+   *  audit; the actual sendable list is `messages`. */
+  messages: z.array(z.string().min(1).max(2000)).max(5).optional(),
   marker: z.string(),
 });
 

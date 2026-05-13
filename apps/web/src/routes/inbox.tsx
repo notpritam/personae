@@ -992,8 +992,15 @@ function ChatTab({
           <ChatBubbles messages={threadDoc.messages} />
         )}
       </div>
-      {pendingApproval !== null && (
+      {pendingApproval !== null ? (
         <PendingApprovalStrip avatar={avatar} approval={pendingApproval} onChange={onApprovalChange} />
+      ) : (
+        <GenerateSuggestionsBar
+          avatar={avatar}
+          platform={platform}
+          handle={handle}
+          onGenerated={onApprovalChange}
+        />
       )}
       <ChatComposer
         avatar={avatar}
@@ -1002,6 +1009,59 @@ function ChatTab({
         participantName={participantName}
         onSent={onApprovalChange}
       />
+    </div>
+  );
+}
+
+interface GenerateSuggestionsBarProps {
+  avatar: string;
+  platform: string | null;
+  handle: string | null;
+  onGenerated: () => void;
+}
+
+function GenerateSuggestionsBar({
+  avatar,
+  platform,
+  handle,
+  onGenerated,
+}: GenerateSuggestionsBarProps): ReactElement {
+  const [generating, setGenerating] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const generate = async (): Promise<void> => {
+    if (platform === null || handle === null || generating) return;
+    setGenerating(true);
+    setErr(null);
+    try {
+      await api.generateApproval(avatar, platform, handle);
+      onGenerated();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setErr(msg.includes("already_pending") ? "Already generating — refresh in a moment." : msg);
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  return (
+    <div className="border-t border-gray-200 bg-gray-50 px-6 py-2 flex items-center gap-3">
+      <button
+        type="button"
+        onClick={() => void generate()}
+        disabled={platform === null || handle === null || generating}
+        className="text-xs px-3 py-1.5 bg-white border border-gray-300 rounded hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+        title="Force-generate 5 AI suggestions for this thread"
+      >
+        {generating && (
+          <span
+            aria-hidden
+            className="inline-block w-3 h-3 rounded-full border-2 border-gray-300 border-t-blue-600 animate-spin"
+          />
+        )}
+        <span>{generating ? "Generating 5 suggestions…" : "Generate AI suggestions"}</span>
+      </button>
+      {err !== null && <span className="text-[11px] text-gray-500">{err}</span>}
     </div>
   );
 }

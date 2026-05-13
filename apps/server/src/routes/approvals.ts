@@ -90,12 +90,20 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
     if (!row) return c.json({ error: "pick failed" }, 500);
 
     // Mirror the picked text into chat.jsonl + push outbound to the extension.
+    // Multi-message bursts: each message is its own `out` row so the audit
+    // log mirrors what the recipient actually saw on Instagram. The single
+    // outbound_reply WS message carries the `messages` array so the extension
+    // sends them one-by-one with jittered delays.
     try {
-      await appendMessage(name, row.platform as Platform, row.sender_handle, {
-        ts: new Date().toISOString(),
-        dir: "out",
-        text: picked.text,
-      });
+      const messages =
+        Array.isArray(picked.messages) && picked.messages.length > 1 ? picked.messages : [picked.text];
+      for (const m of messages) {
+        await appendMessage(name, row.platform as Platform, row.sender_handle, {
+          ts: new Date().toISOString(),
+          dir: "out",
+          text: m,
+        });
+      }
       const bridgePlatform = asBridgePlatform(row.platform);
       if (bridgePlatform !== null) {
         deps.pushOutbound({
@@ -104,6 +112,7 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
           thread_url: row.thread_url ?? "",
           sender_handle: row.sender_handle,
           text: picked.text,
+          ...(messages.length > 1 ? { messages } : {}),
           marker: MARKER,
         });
       } else {
@@ -223,6 +232,55 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
     })();
 
     return c.json({ scanned, eligible: eligible.length });
+  });
+
+  // Operator-triggered manual generation. Used from the inbox chat tab to
+  // force-stage 5 candidates for a fan even when no inbound message just
+  // arrived — e.g., operator wants to send something proactively and pick
+  // from suggestions. Returns the enqueued row; the dashboard's 5s poll
+  // will surface it shortly after.
+  approvals.post("/generate", async (c) => {
+    const name = c.get("avatarName");
+    const body = (await c.req.json().catch(() => ({}))) as {
+      platform?: unknown;
+      handle?: unknown;
+    };
+    if (typeof body.platform !== "string" || body.platform.length === 0) {
+      return c.json({ error: "platform required" }, 400);
+    }
+    if (typeof body.handle !== "string" || body.handle.length === 0) {
+      return c.json({ error: "handle required" }, 400);
+    }
+    if (await hasPendingForHandle(name, body.platform, body.handle)) {
+      return c.json({ error: "already_pending" }, 409);
+    }
+    const personIdRaw = await resolveIdentity(name, body.platform as Platform, body.handle);
+    if (personIdRaw === null) {
+      return c.json({ error: "fan not known to system" }, 404);
+    }
+    const profile = await readProfile(name, asPersonId(personIdRaw));
+    try {
+      const candidates = await generateCandidates({
+        avatarName: name,
+        personId: personIdRaw,
+      });
+      const row = await enqueueApproval(name, {
+        platform: body.platform,
+        person_id: personIdRaw,
+        sender_handle: body.handle,
+        participant: profile?.display_name ?? body.handle,
+        inbound_excerpt: "(operator-triggered, no fresh inbound)",
+        candidates,
+      });
+      info("approvals.generated_on_demand", {
+        platform: body.platform,
+        handle: body.handle,
+        row_id: row.id,
+      });
+      return c.json({ ok: true, row });
+    } catch (e) {
+      return c.json({ error: String(e instanceof Error ? e.message : e) }, 500);
+    }
   });
 
   approvals.post("/:id/dismiss", async (c) => {

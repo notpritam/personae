@@ -13,6 +13,7 @@ export type LensName = "direct" | "curious" | "warm" | "playful" | "extra_concis
 export interface ReplyCandidate {
   lens: LensName | string;
   text: string;
+  messages?: string[];
   prompt: string;
   error?: string;
 }
@@ -66,6 +67,7 @@ function CandidateCardImpl({
   pickLabel = "Pick this",
 }: CandidateCardProps): ReactElement {
   const hasError = candidate.error !== undefined;
+  const isBurst = Array.isArray(candidate.messages) && candidate.messages.length > 1;
   return (
     <div
       className={cn(
@@ -75,9 +77,19 @@ function CandidateCardImpl({
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600">
-          {labelFor(candidate.lens)}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600">
+            {labelFor(candidate.lens)}
+          </span>
+          {isBurst && (
+            <span
+              className="text-[9px] font-semibold uppercase tracking-wider text-blue-700 bg-blue-100 rounded-full px-1.5 py-0.5"
+              title={`${candidate.messages!.length} messages sent one by one`}
+            >
+              {candidate.messages!.length}× burst
+            </span>
+          )}
+        </div>
         <button
           onClick={onTogglePrompt}
           className="text-[10px] text-gray-500 hover:text-gray-800 underline underline-offset-2"
@@ -85,13 +97,24 @@ function CandidateCardImpl({
           {showPrompt ? "hide prompt" : "view prompt"}
         </button>
       </div>
-      <div className="text-sm text-gray-900 whitespace-pre-wrap min-h-[2.5rem]">
-        {hasError ? (
+      {hasError ? (
+        <div className="text-sm min-h-[2.5rem]">
           <span className="text-red-600 italic text-xs">error: {candidate.error}</span>
-        ) : (
-          candidate.text
-        )}
-      </div>
+        </div>
+      ) : isBurst ? (
+        <div className="flex flex-col gap-1 min-h-[2.5rem]">
+          {candidate.messages!.map((m, i) => (
+            <div
+              key={i}
+              className="text-sm text-gray-900 whitespace-pre-wrap bg-white/70 border border-gray-200 rounded-lg px-2 py-1.5"
+            >
+              {m}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="text-sm text-gray-900 whitespace-pre-wrap min-h-[2.5rem]">{candidate.text}</div>
+      )}
       {showPrompt && (
         <pre className="mt-1 p-2 bg-gray-900 text-gray-100 text-[10px] rounded overflow-x-auto whitespace-pre-wrap font-mono max-h-64 overflow-y-auto">
           {candidate.prompt}

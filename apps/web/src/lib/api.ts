@@ -185,7 +185,12 @@ export type LensName = "direct" | "curious" | "warm" | "playful" | "extra_concis
 
 export interface ReplyCandidate {
   lens: LensName;
+  /** Joined preview of all messages for display. */
   text: string;
+  /** When set with length ≥ 2, this candidate is a multi-message burst —
+   *  each entry will be sent as its own message with a small human-feel
+   *  delay between them. */
+  messages?: string[];
   prompt: string;
   error?: string;
 }
@@ -590,6 +595,15 @@ export const api = {
     }),
   backfillApprovals: (name: string): Promise<{ scanned: number; eligible: number }> =>
     req(`/avatars/${encodeURIComponent(name)}/approvals/backfill`, { method: "POST" }),
+  generateApproval: (
+    name: string,
+    platform: string,
+    handle: string,
+  ): Promise<{ ok: true; row: ApprovalRow }> =>
+    req(`/avatars/${encodeURIComponent(name)}/approvals/generate`, {
+      method: "POST",
+      body: JSON.stringify({ platform, handle }),
+    }),
 
   // Direct DM send — bypass the candidate flow, operator types and sends.
   // Hits the existing dm-send route (chat.jsonl write + extension outbound).
