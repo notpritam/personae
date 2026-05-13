@@ -9,7 +9,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://business.facebook.com/latest/inbox/*",
+        "https://business.facebook.com/latest/inbox/all*",
         "https://business.facebook.com/latest/home*"
       ],
       "js": ["src/content/business-suite.ts"],
