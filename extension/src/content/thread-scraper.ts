@@ -235,10 +235,18 @@ export function scrapeMessages(region: HTMLElement, options?: ScrapeOptions): Th
 
 export { scrapeHeader };
 
-export function startThreadScraper(widget?: StatusWidget): () => void {
+export interface ThreadScraperHandle {
+  stop: () => void;
+  /** Run an immediate tick (skips the 10s wait). Safe to call before the
+   * detail pane has mounted — it'll be a no-op until then. */
+  triggerTick: () => void;
+}
+
+export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
   log.info("thread-scraper: started");
   let interval: ReturnType<typeof setInterval> | null = null;
   let cancelled = false;
+  let tickRef: (() => Promise<void>) | null = null;
 
   (async (): Promise<void> => {
     let sender_name = readClaimFromHash();
@@ -324,6 +332,7 @@ export function startThreadScraper(widget?: StatusWidget): () => void {
       }
     };
 
+    tickRef = tick;
     // first pass shortly after detail pane mounts, then on interval
     void tick();
     interval = setInterval(() => {
@@ -331,8 +340,13 @@ export function startThreadScraper(widget?: StatusWidget): () => void {
     }, SCRAPE_INTERVAL_MS);
   })().catch((err) => log.warn("thread-scraper: bootstrap failed", err));
 
-  return (): void => {
-    cancelled = true;
-    if (interval !== null) clearInterval(interval);
+  return {
+    stop: (): void => {
+      cancelled = true;
+      if (interval !== null) clearInterval(interval);
+    },
+    triggerTick: (): void => {
+      if (tickRef !== null) void tickRef();
+    },
   };
 }

@@ -3,9 +3,23 @@
 
 import { log } from "../shared/logger.js";
 import { startHomeScraper } from "./home-scraper.js";
-import { startInboxListScraper } from "./inbox-list-scraper.js";
-import { startThreadScraper } from "./thread-scraper.js";
+import { startInboxListScraper, type InboxListScraperHandle } from "./inbox-list-scraper.js";
+import { startThreadScraper, type ThreadScraperHandle } from "./thread-scraper.js";
+import { installChatValidator } from "./chat-validator.js";
 import { mountStatusWidget } from "./status-widget.js";
+
+function bootWorker(widget: ReturnType<typeof mountStatusWidget>, sender_name: string): void {
+  widget.setRole("worker", sender_name);
+  const handle: ThreadScraperHandle = startThreadScraper(widget);
+  installChatValidator();
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.kind !== "refresh_now") return false;
+    log.info("content: refresh_now received — triggering immediate tick");
+    handle.triggerTick();
+    sendResponse({ ok: true });
+    return true;
+  });
+}
 
 const KEEPALIVE_PORT = "personae-keepalive";
 
@@ -44,8 +58,7 @@ if (location.pathname.startsWith("/latest/inbox/all")) {
   if (hashClaimMatch && hashClaimMatch[1]) {
     const sender_name = decodeURIComponent(hashClaimMatch[1]);
     log.info("content: worker tab (hash claim) — starting thread scraper", { sender_name });
-    widget.setRole("worker", sender_name);
-    startThreadScraper(widget);
+    bootWorker(widget, sender_name);
   } else {
     chrome.runtime.sendMessage(
       { kind: "claim_sender" },
@@ -57,12 +70,18 @@ if (location.pathname.startsWith("/latest/inbox/all")) {
         if (resp?.is_worker === true) {
           const sender_name = resp.sender_name ?? "(unknown)";
           log.info("content: worker tab (SW-confirmed) — starting thread scraper");
-          widget.setRole("worker", sender_name);
-          startThreadScraper(widget);
+          bootWorker(widget, sender_name);
         } else {
           log.info("content: monitor tab — starting inbox-list scraper");
           widget.setRole("monitor", "scraping every 30s");
-          startInboxListScraper(widget);
+          const monitor: InboxListScraperHandle = startInboxListScraper(widget);
+          chrome.runtime.onMessage.addListener((m, _s, sendResponse) => {
+            if (m?.kind !== "refresh_now") return false;
+            log.info("content: refresh_now (monitor) — triggering inbox-list tick");
+            monitor.triggerTick();
+            sendResponse({ ok: true });
+            return true;
+          });
         }
       },
     );

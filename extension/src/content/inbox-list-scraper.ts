@@ -29,7 +29,12 @@ export interface InboxListSnapshot {
   threads: InboxThreadEntry[];
 }
 
-export function startInboxListScraper(widget?: StatusWidget): () => void {
+export interface InboxListScraperHandle {
+  stop: () => void;
+  triggerTick: () => void;
+}
+
+export function startInboxListScraper(widget?: StatusWidget): InboxListScraperHandle {
   log.info("inbox-list-scraper: started");
   const tick = (): void => {
     try {
@@ -48,9 +53,12 @@ export function startInboxListScraper(widget?: StatusWidget): () => void {
   };
   const first = setTimeout(tick, FIRST_SCRAPE_DELAY_MS);
   const id = setInterval(tick, SCRAPE_INTERVAL_MS);
-  return (): void => {
-    clearTimeout(first);
-    clearInterval(id);
+  return {
+    stop: (): void => {
+      clearTimeout(first);
+      clearInterval(id);
+    },
+    triggerTick: tick,
   };
 }
 
