@@ -9,7 +9,7 @@ import { openBusinessSuiteTabs } from "./tab-supervisor.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
-import type { HomeSnapshotMsg } from "@personae/extension-bridge";
+import type { HomeSnapshotMsg, InboxListSnapshotMsg } from "@personae/extension-bridge";
 
 log.info("background: module loaded");
 
@@ -51,6 +51,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       log.info("background: forwarded home_snapshot");
     } else {
       log.warn("background: home_snapshot dropped — no WS client");
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "inbox_list_snapshot") {
+    if (client) {
+      const payload = (msg.payload ?? {}) as Record<string, unknown>;
+      client.send({ type: "inbox_list_snapshot", ...payload } as InboxListSnapshotMsg);
+      log.info("background: forwarded inbox_list_snapshot");
+    } else {
+      log.warn("background: inbox_list_snapshot dropped — no WS client");
     }
     sendResponse({ ok: true });
     return true;

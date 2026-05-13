@@ -5,6 +5,7 @@
 
 import { log } from "../shared/logger.js";
 import { startHomeScraper } from "./home-scraper.js";
+import { startInboxListScraper } from "./inbox-list-scraper.js";
 
 const KEEPALIVE_PORT = "personae-keepalive";
 
@@ -27,4 +28,9 @@ openKeepalive();
 if (location.pathname.startsWith("/latest/home")) {
   log.info("content: starting home scraper");
   startHomeScraper();
+}
+
+if (location.pathname.startsWith("/latest/inbox/all")) {
+  log.info("content: starting inbox-list scraper");
+  startInboxListScraper();
 }
