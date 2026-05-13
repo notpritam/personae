@@ -6,6 +6,7 @@
 import { log } from "../shared/logger.js";
 import { startHomeScraper } from "./home-scraper.js";
 import { startInboxListScraper } from "./inbox-list-scraper.js";
+import { startThreadScraper } from "./thread-scraper.js";
 
 const KEEPALIVE_PORT = "personae-keepalive";
 
@@ -31,6 +32,12 @@ if (location.pathname.startsWith("/latest/home")) {
 }
 
 if (location.pathname.startsWith("/latest/inbox/all")) {
-  log.info("content: starting inbox-list scraper");
-  startInboxListScraper();
+  const hasClaim = /(?:^|&|#)personae-claim=/.test(location.hash || "");
+  if (hasClaim) {
+    log.info("content: worker tab detected (claim hash present) — starting thread scraper");
+    startThreadScraper();
+  } else {
+    log.info("content: monitor tab — starting inbox-list scraper");
+    startInboxListScraper();
+  }
 }

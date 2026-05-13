@@ -10,6 +10,7 @@ import {
   ensureWorkerTabs,
   getSenderForTab,
   isWorkerTab,
+  markActivity,
   maybeCloseIdle,
   startIdleAlarm,
   THREAD_TAB_IDLE_ALARM,
@@ -17,7 +18,7 @@ import {
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
-import type { HomeSnapshotMsg, InboxListSnapshotMsg } from "@personae/extension-bridge";
+import type { HomeSnapshotMsg, InboxListSnapshotMsg, ThreadMessagesMsg } from "@personae/extension-bridge";
 
 log.info("background: module loaded");
 
@@ -79,6 +80,25 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .map((t) => t.sender_name)
       .filter((s): s is string => typeof s === "string" && s.length > 0);
     if (senders.length > 0) void ensureWorkerTabs(senders);
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "thread_messages") {
+    if (client) {
+      const payload = (msg.payload ?? {}) as Record<string, unknown>;
+      client.send({ type: "thread_messages", ...payload } as ThreadMessagesMsg);
+      log.info("background: forwarded thread_messages", {
+        count: Array.isArray(payload.messages) ? (payload.messages as unknown[]).length : 0,
+      });
+    } else {
+      log.warn("background: thread_messages dropped — no WS client");
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "thread_activity_ping") {
+    const payload = msg.payload as { sender_name?: string } | undefined;
+    if (payload?.sender_name) markActivity(payload.sender_name);
     sendResponse({ ok: true });
     return true;
   }
