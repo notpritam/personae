@@ -6,6 +6,7 @@
 // + a thread_activity_ping to keep the SW's idle clock fresh.
 
 import { log } from "../shared/logger.js";
+import type { StatusWidget } from "./status-widget.js";
 
 const SCRAPE_INTERVAL_MS = 10_000;
 const ROW_POLL_INTERVAL_MS = 500;
@@ -159,7 +160,7 @@ function scrapeMessages(region: HTMLElement): ThreadMessage[] {
   return messages.slice(-TAIL_LIMIT);
 }
 
-export function startThreadScraper(): () => void {
+export function startThreadScraper(widget?: StatusWidget): () => void {
   log.info("thread-scraper: started");
   let interval: ReturnType<typeof setInterval> | null = null;
   let cancelled = false;
@@ -180,15 +181,18 @@ export function startThreadScraper(): () => void {
       return;
     }
     log.info("thread-scraper: clicking row", { sender_name });
+    widget?.recordActivity("row_click", sender_name);
     row.click();
 
     const pane = await pollForDetailPane();
     if (cancelled) return;
     if (!pane) {
       log.warn("thread-scraper: detail pane never mounted", { sender_name });
+      widget?.recordError("detail pane never mounted");
       return;
     }
     log.info("thread-scraper: detail pane ready", { sender_name });
+    widget?.recordActivity("detail_ready", sender_name);
 
     const tick = (): void => {
       try {
@@ -219,8 +223,10 @@ export function startThreadScraper(): () => void {
         });
         void chrome.runtime.sendMessage({ kind: "thread_messages", payload });
         void chrome.runtime.sendMessage({ kind: "thread_activity_ping", payload: { sender_name } });
+        widget?.recordActivity("thread_messages", `${messages.length} msgs · ${sender_name}`);
       } catch (e) {
         log.warn("thread-scraper: pass threw", e);
+        widget?.recordError(String(e));
       }
     };
 

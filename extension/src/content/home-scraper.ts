@@ -4,6 +4,7 @@
 // a typed home_snapshot via runtime message to the SW which forwards over WS.
 
 import { log } from "../shared/logger.js";
+import type { StatusWidget } from "./status-widget.js";
 
 const SCRAPE_INTERVAL_MS = 60_000;
 const FIRST_SCRAPE_DELAY_MS = 5_000;
@@ -47,7 +48,7 @@ export interface HomeSnapshot {
   recent_posts: HomeRecentPost[];
 }
 
-export function startHomeScraper(): () => void {
+export function startHomeScraper(widget?: StatusWidget): () => void {
   log.info("home-scraper: started");
   const tick = (): void => {
     try {
@@ -63,8 +64,13 @@ export function startHomeScraper(): () => void {
         recent_posts: snap.recent_posts.length,
       });
       void chrome.runtime.sendMessage({ kind: "home_snapshot", payload: snap });
+      widget?.recordActivity(
+        "home_snapshot",
+        `followers ${snap.insights.followers} · posts ${snap.recent_posts.length} · todos ${snap.todos.unread_comments_total}`,
+      );
     } catch (e) {
       log.warn("home-scraper: pass threw", e);
+      widget?.recordError(String(e));
     }
   };
   const first = setTimeout(tick, FIRST_SCRAPE_DELAY_MS);

@@ -9,6 +9,7 @@
 // SW thread-tab manager keys worker tabs off this same value.
 
 import { log } from "../shared/logger.js";
+import type { StatusWidget } from "./status-widget.js";
 
 const FIRST_SCRAPE_DELAY_MS = 5_000;
 const SCRAPE_INTERVAL_MS = 30_000;
@@ -28,7 +29,7 @@ export interface InboxListSnapshot {
   threads: InboxThreadEntry[];
 }
 
-export function startInboxListScraper(): () => void {
+export function startInboxListScraper(widget?: StatusWidget): () => void {
   log.info("inbox-list-scraper: started");
   const tick = (): void => {
     try {
@@ -39,8 +40,10 @@ export function startInboxListScraper(): () => void {
       }
       log.info("inbox-list-scraper: snapshot", { threads: snap.threads.length });
       void chrome.runtime.sendMessage({ kind: "inbox_list_snapshot", payload: snap });
+      widget?.recordActivity("inbox_list", `${snap.threads.length} threads`);
     } catch (e) {
       log.warn("inbox-list-scraper: pass threw", e);
+      widget?.recordError(String(e));
     }
   };
   const first = setTimeout(tick, FIRST_SCRAPE_DELAY_MS);

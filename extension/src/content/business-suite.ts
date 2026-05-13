@@ -1,12 +1,11 @@
 // extension/src/content/business-suite.ts
-// Minimal content script — keepalive + page-specific scrapers. Inbox pages
-// currently just hold the keepalive port; home pages additionally run the
-// periodic home-scraper.
+// Minimal content script — keepalive + page-specific scrapers + status widget.
 
 import { log } from "../shared/logger.js";
 import { startHomeScraper } from "./home-scraper.js";
 import { startInboxListScraper } from "./inbox-list-scraper.js";
 import { startThreadScraper } from "./thread-scraper.js";
+import { mountStatusWidget } from "./status-widget.js";
 
 const KEEPALIVE_PORT = "personae-keepalive";
 
@@ -26,17 +25,15 @@ function openKeepalive(): void {
 
 openKeepalive();
 
+const widget = mountStatusWidget();
+
 if (location.pathname.startsWith("/latest/home")) {
   log.info("content: starting home scraper");
-  startHomeScraper();
+  widget.setRole("home", "scraping every 60s");
+  startHomeScraper(widget);
 }
 
 if (location.pathname.startsWith("/latest/inbox/all")) {
-  // Two signals can identify a worker tab:
-  //   (a) the URL fragment #personae-claim=<sender> we wrote when spawning,
-  //   (b) the SW's per-tab claim map (authoritative — survives router rewrites).
-  // Try the hash first since it's synchronous; fall back to the SW query if
-  // BS's router stripped the hash before document_idle.
   log.info("content: inbox/all loaded", {
     href: location.href,
     hash: location.hash,
@@ -45,10 +42,10 @@ if (location.pathname.startsWith("/latest/inbox/all")) {
 
   const hashClaimMatch = /(?:^|&|#)personae-claim=([^&]+)/.exec(location.hash || "");
   if (hashClaimMatch && hashClaimMatch[1]) {
-    log.info("content: worker tab (hash claim) — starting thread scraper", {
-      sender_name: decodeURIComponent(hashClaimMatch[1]),
-    });
-    startThreadScraper();
+    const sender_name = decodeURIComponent(hashClaimMatch[1]);
+    log.info("content: worker tab (hash claim) — starting thread scraper", { sender_name });
+    widget.setRole("worker", sender_name);
+    startThreadScraper(widget);
   } else {
     chrome.runtime.sendMessage(
       { kind: "claim_sender" },
@@ -58,11 +55,14 @@ if (location.pathname.startsWith("/latest/inbox/all")) {
           sender_name: resp?.sender_name ?? null,
         });
         if (resp?.is_worker === true) {
+          const sender_name = resp.sender_name ?? "(unknown)";
           log.info("content: worker tab (SW-confirmed) — starting thread scraper");
-          startThreadScraper();
+          widget.setRole("worker", sender_name);
+          startThreadScraper(widget);
         } else {
           log.info("content: monitor tab — starting inbox-list scraper");
-          startInboxListScraper();
+          widget.setRole("monitor", "scraping every 30s");
+          startInboxListScraper(widget);
         }
       },
     );
