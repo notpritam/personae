@@ -38,12 +38,13 @@ async function forwardToContentScript(msg: OutboundReplyMsg): Promise<void> {
     const resp = (await chrome.tabs.sendMessage(tabs[0].id, {
       kind: "outbound_reply",
       payload: msg,
-    })) as { ok?: boolean };
+    })) as { ok?: boolean; error?: string } | undefined;
     client?.send({
       type: "send_result",
       platform: msg.platform,
       sender_handle: msg.sender_handle,
       ok: resp?.ok === true,
+      error: resp?.ok === true ? undefined : resp?.error,
     });
   } catch (err) {
     client?.send({

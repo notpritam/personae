@@ -1,8 +1,9 @@
 // extension/src/content/business-suite.ts
 // Content script for Meta Business Suite. Observes DM bubbles and forwards inbound to the service worker.
-// Outbound injection lands in Task 8.
+// Outbound injection handled by dom-injector (Task 8).
 
 import { startObserver } from "./dom-observer.js";
+import { injectAndSend } from "./dom-injector.js";
 
 const MARKER = "​"; // zero-width space
 
@@ -38,9 +39,12 @@ new MutationObserver(() => {
 
 chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
   if (msg?.kind === "outbound_reply") {
-    console.warn("[personae] outbound_reply received (no-op until Task 8)", msg.payload);
-    sendResponse({ ok: false, error: "injector not implemented (Task 8)" });
-    return true;
+    void (async (): Promise<void> => {
+      const payload = msg.payload as { text: string; marker: string };
+      const r = await injectAndSend(payload.text + payload.marker);
+      sendResponse(r);
+    })();
+    return true; // keep channel open for async response
   }
   return false;
 });
