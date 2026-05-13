@@ -1,39 +1,35 @@
 // apps/server/src/routes/inbox.ts
-// Read-only endpoints over the scraped inbox state — what the dashboard
-// surfaces. The extension is the writer (via the WS bridge); these are
-// the reader.
+// Read-only endpoints over the scraped inbox state. The extension is the
+// writer (via the WS bridge); these expose what the dashboard surfaces.
+//
+//   GET /                                    -> InboxList[] across known platforms
+//   GET /:platform                            -> InboxList or 404
+//   GET /:platform/:thread_key/messages       -> ScrapedThreadDoc or 404
 
 import { Hono } from "hono";
-import { listAllInboxSnapshots, readChatTail, readInboxSnapshot } from "@personae/persona";
-import type { Platform } from "@personae/types";
-
-const PLATFORMS = new Set<Platform>(["instagram", "facebook", "whatsapp"]);
-
-function isPlatform(v: string): v is Platform {
-  return PLATFORMS.has(v as Platform);
-}
+import { listAllInboxLists, readInboxList, readThreadMessages } from "@personae/persona";
 
 export const inbox = new Hono<{ Variables: { avatarName: string } }>();
 
 inbox.get("/", async (c) => {
   const name = c.get("avatarName");
-  const snaps = await listAllInboxSnapshots(name);
-  return c.json(snaps);
+  const lists = await listAllInboxLists(name);
+  return c.json(lists);
 });
 
-inbox.get("/:platform/threads", async (c) => {
+inbox.get("/:platform", async (c) => {
   const name = c.get("avatarName");
   const platform = c.req.param("platform");
-  if (!isPlatform(platform)) return c.json({ error: "unknown platform" }, 400);
-  const snap = await readInboxSnapshot(name, platform);
-  return c.json(snap?.threads ?? []);
+  const doc = await readInboxList(name, platform);
+  if (!doc) return c.json({ error: "not_found" }, 404);
+  return c.json(doc);
 });
 
-inbox.get("/:platform/:handle/messages", async (c) => {
+inbox.get("/:platform/:thread_key/messages", async (c) => {
   const name = c.get("avatarName");
   const platform = c.req.param("platform");
-  if (!isPlatform(platform)) return c.json({ error: "unknown platform" }, 400);
-  const handle = decodeURIComponent(c.req.param("handle"));
-  const tail = await readChatTail(name, platform, handle, 200);
-  return c.json(tail);
+  const threadKey = decodeURIComponent(c.req.param("thread_key"));
+  const doc = await readThreadMessages(name, platform, threadKey);
+  if (!doc) return c.json({ error: "not_found" }, 404);
+  return c.json(doc);
 });

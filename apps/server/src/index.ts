@@ -24,7 +24,13 @@ import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-
 import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
 import { OutboundQueue } from "./ws/outbound-queue.js";
-import { extensionSecretPath, writeHomeSnapshot, writeInboxSnapshot } from "@personae/persona";
+import {
+  appendThreadMessages,
+  extensionSecretPath,
+  writeHomeSnapshot,
+  writeInboxList,
+  writeInboxSnapshot,
+} from "@personae/persona";
 import { processInboundDM } from "./ig-handler.js";
 import { generateReply } from "./claude-replier.js";
 import { warn } from "./log.js";
@@ -72,6 +78,23 @@ async function main(): Promise<void> {
         const { type: _type, ...body } = m;
         void writeHomeSnapshot(paired, m.platform, body).catch((err) =>
           warn("home_snapshot.write_failed", { platform: m.platform, err: String(err) }),
+        );
+      },
+      onInboxList: (m) => {
+        void writeInboxList(paired, m.platform, m.threads).catch((err) =>
+          warn("inbox_list.write_failed", { platform: m.platform, err: String(err) }),
+        );
+      },
+      onThreadMessages: (m) => {
+        void appendThreadMessages(
+          paired,
+          m.platform,
+          m.thread_key,
+          m.participant_name,
+          m.participant_avatar_url,
+          m.messages,
+        ).catch((err) =>
+          warn("thread_messages.append_failed", { thread_key: m.thread_key, err: String(err) }),
         );
       },
     });
