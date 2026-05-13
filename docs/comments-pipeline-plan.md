@@ -3,7 +3,7 @@
 
 # Instagram Comments Pipeline — Plan
 
-> Status: brainstorming / pre-implementation. No code yet — operator review required on the four "Open decisions" at the bottom before we start building.
+> Status: design locked 2026-05-14. P1 ready to start. The four key decisions are in section 11.
 
 ## 1. Why this exists
 
@@ -419,33 +419,53 @@ Staged so each commit is testable + shippable.
 | **P6** | Approvals UI filtering DMs vs Comments + post-context panel in approvals.                                                                   | low    | polish                            |
 | **P7** | Stats / counts in sidebar badges. Auto-skip configurability.                                                                                | low    | quality of life                   |
 
-## 11. Open decisions for operator
+## 11. Decisions — LOCKED 2026-05-14
 
-I need confirmation on these before writing P1 code. The defaults I'd pick are marked recommended.
+### ✅ Decision 1: Worker tab strategy — Batches of 5
 
-### Decision 1: Worker tab navigation strategy
+Open 5 post tabs in parallel, scrape them, close all 5, then open the next 5. Faster than pure sequential (we use Chrome's parallelism) but doesn't hammer Chrome with N simultaneous tabs.
 
-- **A. Click the row in the monitor tab → modal opens in the same tab (Recommended)** — IG's BS interface uses an in-tab detail pane (the `BizP13NInboxIGPostDetailView` you pasted). One persistent tab, no LRU complexity, no popup-blocker risk. Downside: only one post scraped at a time; ~5s per post × N posts.
-- **B. Open each post in its own ephemeral tab** — parallelism (3-5 posts in parallel) but adds tab lifecycle management.
+Concrete behaviour:
 
-### Decision 2: comment_id stability
+- Process posts in FIFO order from the "needs scrape" queue
+- Open a batch of up to 5 worker tabs concurrently
+- Each worker tab self-terminates after pushing its `comments_snapshot` WS message OR after a 60s safety timeout
+- Wait for all 5 to close before opening the next batch
+- Concurrent worker tab count ≤ 5 at any time
 
-Meta doesn't expose a stable id in the DOM you pasted. Options:
+### ✅ Decision 2: comment_id — Hash(handle + utime + text[:60])
 
-- **A. Hash `commenter_handle + utime + text[:60]` (Recommended)** — stable as long as utime stays stable across scrapes. Survives edits to other comments. Risk: edited comments get a new id (dedup miss).
-- **B. Use `commenter_handle + utime` only** — collides if same person comments twice within the same minute.
-- **C. Wait until we can read Meta's internal id from React props** — fragile and overcomplicated.
+```
+comment_id = "cmt_" + base32(sha256(`${handle}|${utime}|${text.slice(0,60)}`))[:16]
+```
 
-### Decision 3: Auto-skip default behaviour
+Edited comments get a new id (orphan old row → ages out via "not seen in last N scrapes" → status=stale). Acceptable trade-off for simplicity.
 
-- **A. Skip emoji-only + short comments BY DEFAULT (Recommended)** — operator opts IN to replying to those. Most-human behaviour; mirrors how real creators respond. Pure compliments still get candidates.
-- **B. Stage candidates for EVERY comment** — operator dismisses what they don't want. Higher cognitive load + more claude spend.
-- **C. Per-post toggle, no global default** — operator decides per post. Most flexible, most setup.
+### ✅ Decision 3: Auto-skip — Per-post toggle, no global default
 
-### Decision 4: Replying granularity
+Every comment stages candidates by default. Operator visits `/posts/:id` → flips toggles in the per-post controls panel:
 
-- **A. One reply per comment (Recommended)** — standard IG behaviour. Each picked candidate sends one comment-reply (or 1-3 burst messages, like DMs).
-- **B. Batch-reply (one synthesised reply to N similar comments)** — interesting for spam-ish posts but feels less authentic. Defer.
+- `skip_emoji_only` (default off)
+- `skip_short_comments` (default off; threshold in chars)
+- `skip_pure_compliments` (default off; classifier list)
+- `skip_regex` (free-form regex list, operator-authored)
+
+When ANY toggle would skip a comment, the candidate generation is bypassed AND the row is logged with `status: "skipped"` so the operator can audit and reverse.
+
+### ✅ Decision 4: First phase — P1 only
+
+Smallest testable slice. After P1:
+
+- 30min crawler runs
+- `/posts` route lists posts with thumbnails + likes + comments_count + posted_at
+- `post_index` table + `metadata.json` files populated
+- **NO comment scraping yet, NO replies**
+
+Confirms BS DOM is parseable and the new sidebar entry works before we widen scope.
+
+### Open going forward (not blocking P1)
+
+- **Replying granularity** — defaulting to "one reply per comment" with optional burst (like DMs). Revisit at P4 if anything changes.
 
 ---
 
