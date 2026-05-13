@@ -75,6 +75,29 @@ export interface InboxSnapshot {
   threads: ScrapedThreadEntry[];
 }
 
+export interface InboxList {
+  schema_version: 1;
+  platform: string;
+  updated_at: string;
+  threads: ScrapedThreadEntry[];
+}
+
+export interface ScrapedThreadMessage {
+  message_id: string;
+  dir: "in" | "out";
+  text: string;
+  ts_label?: string;
+}
+
+export interface ScrapedThreadDoc {
+  meta: {
+    participant_name: string;
+    participant_avatar_url?: string;
+    last_updated: string;
+  };
+  messages: ScrapedThreadMessage[];
+}
+
 export interface HomeProfile {
   handle: string;
   profile_image_url?: string;
@@ -284,10 +307,15 @@ export const api = {
   // Inbox (scrape-driven, extension-fed)
   listInboxSnapshots: (name: string): Promise<InboxSnapshot[]> =>
     req(`/avatars/${encodeURIComponent(name)}/inbox`),
+  listInboxLists: (name: string): Promise<InboxList[]> => req(`/avatars/${encodeURIComponent(name)}/inbox`),
   listHomeSnapshots: (name: string): Promise<HomeSnapshot[]> =>
     req(`/avatars/${encodeURIComponent(name)}/home`),
   listThreadMessages: (name: string, platform: Platform, handle: string): Promise<ThreadMessage[]> =>
     req(`/avatars/${encodeURIComponent(name)}/inbox/${platform}/${encodeURIComponent(handle)}/messages`),
+  getThreadMessages: (name: string, platform: string, thread_key: string): Promise<ScrapedThreadDoc | null> =>
+    req<ScrapedThreadDoc>(
+      `/avatars/${encodeURIComponent(name)}/inbox/${platform}/${encodeURIComponent(thread_key)}/messages`,
+    ).catch(() => null),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
