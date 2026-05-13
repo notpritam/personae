@@ -1,7 +1,7 @@
 // apps/server/src/db.ts
 // Drizzle + better-sqlite3 setup. Initializes ~/.personae/db.sqlite and runs schema migration.
 
-import { dbPath } from "@personae/persona";
+import { dbPath, setIdentityDb } from "@personae/persona";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { mkdir } from "node:fs/promises";
@@ -65,6 +65,7 @@ export async function initDb(): Promise<ReturnType<typeof drizzle>> {
   const sqlite = new Database(dbPath());
   sqlite.pragma("journal_mode = WAL");
   sqlite.exec(SCHEMA_SQL);
+  setIdentityDb(sqlite);
   _db = drizzle(sqlite);
   return _db;
 }
