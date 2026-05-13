@@ -22,6 +22,7 @@ import { inbox as inboxRoute, mountInboxRefresh } from "./routes/inbox.js";
 import { home as homeRoute } from "./routes/home.js";
 import { playground as playgroundRoute } from "./routes/playground.js";
 import { rules as rulesRoute } from "./routes/rules.js";
+import { makeApprovalsRoute } from "./routes/approvals.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
 import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
@@ -42,6 +43,7 @@ import {
 import type { Platform } from "@personae/types";
 import { processInboundDM } from "./ig-handler.js";
 import { generateReply } from "./claude-replier.js";
+import { generateCandidates } from "./candidate-replier.js";
 import { extractFacts, refreshContext } from "./fan-summarizer.js";
 import { info, warn } from "./log.js";
 
@@ -79,6 +81,13 @@ async function main(): Promise<void> {
           pushOutbound: (out) => {
             if (bridge) bridge.pushOutbound(out);
             else outboundQueue.enqueue(paired, out);
+          },
+          candidatesFor: async (avatar, personId) => {
+            const out = await generateCandidates({
+              avatarName: avatar,
+              ...(personId !== null ? { personId } : {}),
+            });
+            return out;
           },
         }).catch((err) =>
           warn("ig.handler.failed", { handle: m.sender_handle, platform: m.platform, err: String(err) }),
@@ -269,6 +278,16 @@ async function main(): Promise<void> {
   perAvatar.route("/:name/fans", fansRoute);
   perAvatar.route("/:name/playground", playgroundRoute);
   perAvatar.route("/:name/rules", rulesRoute);
+  perAvatar.route(
+    "/:name/approvals",
+    makeApprovalsRoute({
+      pushOutbound: (m) => {
+        if (bridge) bridge.pushOutbound(m);
+        else if (paired) outboundQueue.enqueue(paired, m);
+        else warn("approvals.no_extension_config", {});
+      },
+    }),
+  );
 
   app.route("/avatars", perAvatar);
   app.route("/posts", allPosts);

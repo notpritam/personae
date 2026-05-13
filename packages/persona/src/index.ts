@@ -66,6 +66,18 @@ export {
 } from "./people.js";
 export { parseFacts, renderFacts, FACT_BANLIST } from "./facts.js";
 export {
+  enqueueApproval,
+  listApprovals,
+  getApproval,
+  markApprovalPicked,
+  dismissApproval,
+  type ApprovalRow,
+  type ApprovalCandidate,
+  type ApprovalKind,
+  type ApprovalStatus,
+  type EnqueueApprovalInput,
+} from "./approvals.js";
+export {
   readFanControls,
   writeFanControls,
   defaultFanControls,
