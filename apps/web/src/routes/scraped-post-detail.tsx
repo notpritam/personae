@@ -414,7 +414,7 @@ function CommentRow({ comment, approval, avatar, postId, onChange }: CommentRowP
         {pickedText !== undefined && (
           <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
             <div className="text-[10px] uppercase tracking-wider font-semibold text-emerald-700 mb-1">
-              Your reply (copy-paste into Instagram for now — auto-send lands in P5)
+              Your reply (sent)
             </div>
             <div className="text-sm text-gray-900 whitespace-pre-wrap">{pickedText}</div>
           </div>
