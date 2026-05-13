@@ -18,6 +18,18 @@ export {
   type InboxSnapshot,
   type InboxThreadEntry,
 } from "./inbox-snapshot.js";
+export {
+  writeHomeSnapshot,
+  readHomeSnapshot,
+  listAllHomeSnapshots,
+  type HomeSnapshot,
+  type HomeSnapshotBody,
+  type HomeProfile,
+  type HomeInsights,
+  type HomeTodos,
+  type HomeTodoComment,
+  type HomeRecentPost,
+} from "./home-snapshot.js";
 export { renderPersonaMd } from "./render-persona.js";
 export {
   setIdentityDb,

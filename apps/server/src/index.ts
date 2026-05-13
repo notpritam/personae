@@ -19,11 +19,12 @@ import { state } from "./routes/state.js";
 import { assets } from "./routes/assets.js";
 import { avatarPosts, allPosts } from "./routes/posts.js";
 import { inbox as inboxRoute } from "./routes/inbox.js";
+import { home as homeRoute } from "./routes/home.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
 import { mountDmSend } from "./routes/dm-send.js";
 import { ExtensionBridge } from "./ws/extension-bridge.js";
 import { OutboundQueue } from "./ws/outbound-queue.js";
-import { extensionSecretPath, writeInboxSnapshot } from "@personae/persona";
+import { extensionSecretPath, writeHomeSnapshot, writeInboxSnapshot } from "@personae/persona";
 import { processInboundDM } from "./ig-handler.js";
 import { generateReply } from "./claude-replier.js";
 import { warn } from "./log.js";
@@ -65,6 +66,12 @@ async function main(): Promise<void> {
       onInboxSnapshot: (m) => {
         void writeInboxSnapshot(paired, m.platform, m.threads).catch((err) =>
           warn("inbox_snapshot.write_failed", { platform: m.platform, err: String(err) }),
+        );
+      },
+      onHomeSnapshot: (m) => {
+        const { type: _type, ...body } = m;
+        void writeHomeSnapshot(paired, m.platform, body).catch((err) =>
+          warn("home_snapshot.write_failed", { platform: m.platform, err: String(err) }),
         );
       },
     });
@@ -113,6 +120,7 @@ async function main(): Promise<void> {
   perAvatar.route("/:name/assets", assets);
   perAvatar.route("/:name/posts", avatarPosts);
   perAvatar.route("/:name/inbox", inboxRoute);
+  perAvatar.route("/:name/home", homeRoute);
 
   app.route("/avatars", perAvatar);
   app.route("/posts", allPosts);

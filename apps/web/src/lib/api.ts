@@ -75,6 +75,52 @@ export interface InboxSnapshot {
   threads: ScrapedThreadEntry[];
 }
 
+export interface HomeProfile {
+  handle: string;
+  profile_image_url?: string;
+  platform: string;
+}
+
+export interface HomeInsights {
+  followers: number;
+}
+
+export interface HomeTodoComment {
+  selected_item_id: string;
+  thread_url: string;
+  commenter_handle: string;
+  comment_text: string;
+  and_others_text?: string;
+  timestamp_relative: string;
+  post_thumbnail_url?: string;
+}
+
+export interface HomeTodos {
+  unread_comments_total: number;
+  comments: HomeTodoComment[];
+}
+
+export interface HomeRecentPost {
+  content_id: string;
+  caption?: string;
+  posted_at_text?: string;
+  posted_at?: string | null;
+  thumbnail_url?: string;
+  post_type: "post" | "reel" | "carousel";
+  insights_url?: string;
+}
+
+export interface HomeSnapshot {
+  schema_version: 1;
+  platform: string;
+  scraped_at: string;
+  updated_at: string;
+  profile: HomeProfile;
+  insights: HomeInsights;
+  todos: HomeTodos;
+  recent_posts: HomeRecentPost[];
+}
+
 export interface ThreadMessage {
   ts: string;
   dir: "in" | "out";
@@ -238,6 +284,8 @@ export const api = {
   // Inbox (scrape-driven, extension-fed)
   listInboxSnapshots: (name: string): Promise<InboxSnapshot[]> =>
     req(`/avatars/${encodeURIComponent(name)}/inbox`),
+  listHomeSnapshots: (name: string): Promise<HomeSnapshot[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/home`),
   listThreadMessages: (name: string, platform: Platform, handle: string): Promise<ThreadMessage[]> =>
     req(`/avatars/${encodeURIComponent(name)}/inbox/${platform}/${encodeURIComponent(handle)}/messages`),
 

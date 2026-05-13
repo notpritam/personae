@@ -60,6 +60,43 @@ const InboxSnapshot = z.object({
   threads: z.array(InboxThreadEntry),
 });
 
+const HomeRecentPost = z.object({
+  content_id: z.string(),
+  caption: z.string().optional(),
+  posted_at_text: z.string().optional(),
+  posted_at: z.string().nullable().optional(),
+  thumbnail_url: z.string().optional(),
+  post_type: z.enum(["post", "reel", "carousel"]),
+  insights_url: z.string().optional(),
+});
+
+const HomeTodoComment = z.object({
+  selected_item_id: z.string(),
+  thread_url: z.string(),
+  commenter_handle: z.string(),
+  comment_text: z.string(),
+  and_others_text: z.string().optional(),
+  timestamp_relative: z.string(),
+  post_thumbnail_url: z.string().optional(),
+});
+
+const HomeSnapshot = z.object({
+  type: z.literal("home_snapshot"),
+  platform: z.string(),
+  scraped_at: z.string(),
+  profile: z.object({
+    handle: z.string(),
+    profile_image_url: z.string().optional(),
+    platform: z.string(),
+  }),
+  insights: z.object({ followers: z.number() }),
+  todos: z.object({
+    unread_comments_total: z.number(),
+    comments: z.array(HomeTodoComment),
+  }),
+  recent_posts: z.array(HomeRecentPost),
+});
+
 export const WsMessageSchema = z.discriminatedUnion("type", [
   Hello,
   Welcome,
@@ -69,6 +106,7 @@ export const WsMessageSchema = z.discriminatedUnion("type", [
   OutboundReply,
   SendResult,
   InboxSnapshot,
+  HomeSnapshot,
 ]);
 
 export type WsMessage = z.infer<typeof WsMessageSchema>;
@@ -77,6 +115,9 @@ export type OutboundReplyMsg = z.infer<typeof OutboundReply>;
 export type SendResultMsg = z.infer<typeof SendResult>;
 export type InboxSnapshotMsg = z.infer<typeof InboxSnapshot>;
 export type InboxThreadEntry = z.infer<typeof InboxThreadEntry>;
+export type HomeSnapshotMsg = z.infer<typeof HomeSnapshot>;
+export type HomeRecentPost = z.infer<typeof HomeRecentPost>;
+export type HomeTodoComment = z.infer<typeof HomeTodoComment>;
 
 export function parseMessage(value: unknown): z.SafeParseReturnType<unknown, WsMessage> {
   return WsMessageSchema.safeParse(value);

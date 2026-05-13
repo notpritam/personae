@@ -14,6 +14,7 @@ import { MemoryHighlights } from "../components/memory-highlights.js";
 import { TodoSection } from "../components/todo-section.js";
 import { QuickActionsRow } from "../components/quick-actions-row.js";
 import { RecentActivityFeed } from "../components/recent-activity-feed.js";
+import { BusinessSuiteHomeCard } from "../components/business-suite-home-card.js";
 
 export function Home(): ReactElement {
   const { selectedAvatar } = useAppShell();
@@ -22,6 +23,7 @@ export function Home(): ReactElement {
   }
   return (
     <div className="p-8 max-w-7xl mx-auto space-y-6">
+      <BusinessSuiteHomeCard avatarName={selectedAvatar} />
       <div className="grid grid-cols-1 md:grid-cols-5 gap-6">
         <div className="md:col-span-3">
           <LifeStateHero avatarName={selectedAvatar} />

@@ -9,6 +9,7 @@ import { openBusinessSuiteTabs } from "./tab-supervisor.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
+import type { HomeSnapshotMsg } from "@personae/extension-bridge";
 
 log.info("background: module loaded");
 
@@ -41,6 +42,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   log.info("background: runtime.onMessage", { kind, fromTabId: _sender.tab?.id ?? null });
   if (msg?.kind === "get_state") {
     sendResponse({ state: lastState });
+    return true;
+  }
+  if (msg?.kind === "home_snapshot") {
+    if (client) {
+      const payload = (msg.payload ?? {}) as Record<string, unknown>;
+      client.send({ type: "home_snapshot", ...payload } as HomeSnapshotMsg);
+      log.info("background: forwarded home_snapshot");
+    } else {
+      log.warn("background: home_snapshot dropped — no WS client");
+    }
+    sendResponse({ ok: true });
     return true;
   }
   if (msg?.kind === "rebind_secret") {

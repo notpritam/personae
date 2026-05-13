@@ -1,10 +1,10 @@
 // extension/src/content/business-suite.ts
-// Minimal content script for Meta Business Suite tabs. Currently does ONE thing:
-// holds a long-lived chrome.runtime.connect port so the MV3 service worker
-// stays alive while at least one Business Suite tab is open. All scraping /
-// observer / injector logic was stripped pending rebuild.
+// Minimal content script — keepalive + page-specific scrapers. Inbox pages
+// currently just hold the keepalive port; home pages additionally run the
+// periodic home-scraper.
 
 import { log } from "../shared/logger.js";
+import { startHomeScraper } from "./home-scraper.js";
 
 const KEEPALIVE_PORT = "personae-keepalive";
 
@@ -23,3 +23,8 @@ function openKeepalive(): void {
 }
 
 openKeepalive();
+
+if (location.pathname.startsWith("/latest/home")) {
+  log.info("content: starting home scraper");
+  startHomeScraper();
+}
