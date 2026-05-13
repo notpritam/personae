@@ -1,0 +1,156 @@
+// apps/web/src/components/sidebar.tsx
+// Fixed-width left rail with persona switcher, live nav, disabled stubs, and
+// a Settings link pinned to the bottom. Approvals badge polls the per-avatar
+// approvals queue (treats 404/empty as 0).
+
+import { useEffect, useState, type ReactElement } from "react";
+import type { AvatarSummary } from "../lib/api.js";
+import { PersonaSwitcher } from "./persona-switcher.js";
+import { SidebarNavItem } from "./sidebar-nav-item.js";
+
+export function Sidebar({
+  avatars,
+  selected,
+  onSelect,
+}: {
+  avatars: AvatarSummary[];
+  selected: string | null;
+  onSelect: (name: string) => void;
+}): ReactElement {
+  const [pendingCount, setPendingCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (selected === null) {
+      setPendingCount(0);
+      return;
+    }
+    fetch(`/api/avatars/${encodeURIComponent(selected)}/approvals`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: unknown) => setPendingCount(Array.isArray(list) ? list.length : 0))
+      .catch(() => setPendingCount(0));
+  }, [selected]);
+
+  return (
+    <aside className="w-60 bg-white border-r border-gray-200 flex flex-col h-screen sticky top-0">
+      <div className="p-3 border-b border-gray-100">
+        <div className="px-3 py-2 text-sm font-semibold text-gray-900">Personae</div>
+        <PersonaSwitcher avatars={avatars} selected={selected} onSelect={onSelect} />
+      </div>
+      <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
+        <SidebarNavItem to="/" icon={<HomeIcon />} label="Home" />
+        <SidebarNavItem to="/inbox" icon={<InboxIcon />} label="Inbox" />
+        <SidebarNavItem
+          to="/approvals"
+          icon={<CheckIcon />}
+          label="Approvals"
+          badge={
+            pendingCount > 0 ? (
+              <span className="text-xs font-semibold bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded-full">
+                {pendingCount}
+              </span>
+            ) : undefined
+          }
+        />
+        <SidebarNavItem to="/content" icon={<GridIcon />} label="Content" />
+        <SidebarNavItem to="/connections" icon={<PlugIcon />} label="Connections" />
+        <div className="my-2 border-t border-gray-100" />
+        <SidebarNavItem to="/notifications" icon={<BellIcon />} label="Notifications" disabled />
+        <SidebarNavItem to="/insights" icon={<ChartIcon />} label="Insights" disabled />
+      </nav>
+      <div className="px-2 py-3 border-t border-gray-100 space-y-1">
+        <SidebarNavItem to="/settings" icon={<GearIcon />} label="Settings" />
+      </div>
+    </aside>
+  );
+}
+
+// --- Inline outline icons (Heroicons-style, hand-rolled to avoid new deps). ---
+
+const SVG_PROPS = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.6,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  className: "w-5 h-5",
+};
+
+function HomeIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M3 11.5 12 4l9 7.5" />
+      <path d="M5 10.5V20h14v-9.5" />
+      <path d="M10 20v-5h4v5" />
+    </svg>
+  );
+}
+
+function InboxIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M4 13V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7" />
+      <path d="M4 13h4l2 3h4l2-3h4v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5Z" />
+    </svg>
+  );
+}
+
+function CheckIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M5 12.5 10 17 19 7" />
+    </svg>
+  );
+}
+
+function GridIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <rect x="4" y="4" width="7" height="7" rx="1.5" />
+      <rect x="13" y="4" width="7" height="7" rx="1.5" />
+      <rect x="4" y="13" width="7" height="7" rx="1.5" />
+      <rect x="13" y="13" width="7" height="7" rx="1.5" />
+    </svg>
+  );
+}
+
+function PlugIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M9 3v4" />
+      <path d="M15 3v4" />
+      <path d="M7 7h10v4a5 5 0 0 1-10 0V7Z" />
+      <path d="M12 16v5" />
+    </svg>
+  );
+}
+
+function BellIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15L6 17Z" />
+      <path d="M10 20a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}
+
+function ChartIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <path d="M4 20V4" />
+      <path d="M4 20h16" />
+      <path d="M8 17v-5" />
+      <path d="M12 17V9" />
+      <path d="M16 17v-3" />
+    </svg>
+  );
+}
+
+function GearIcon(): ReactElement {
+  return (
+    <svg {...SVG_PROPS}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19 12c0 .6-.06 1.2-.18 1.75l2 1.55-2 3.46-2.36-.94a7 7 0 0 1-3 1.74L13 22h-4l-.46-2.44a7 7 0 0 1-3-1.74l-2.36.94-2-3.46 2-1.55A7.6 7.6 0 0 1 3 12c0-.6.06-1.2.18-1.75l-2-1.55 2-3.46 2.36.94a7 7 0 0 1 3-1.74L9 2h4l.46 2.44a7 7 0 0 1 3 1.74l2.36-.94 2 3.46-2 1.55c.12.55.18 1.15.18 1.75Z" />
+    </svg>
+  );
+}
