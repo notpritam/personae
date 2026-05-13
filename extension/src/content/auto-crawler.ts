@@ -1,27 +1,53 @@
 // extension/src/content/auto-crawler.ts
-// Active thread crawler. While the page is hidden (user is on another tab),
-// periodically clicks each unread thread to let the DOM observer fire.
+// Active thread crawler. Periodically clicks each unread thread to let the
+// DOM observer fire. Runs regardless of tab visibility — pause is manual via
+// the floating control widget.
 
 const PASS_INTERVAL_MS = 30_000; // full sweep every 30s
 const PER_THREAD_DWELL_MS = 1500; // time per thread to let messages render
 const MAX_THREADS_PER_PASS = 8;
 const INITIAL_DELAY_MS = 5000;
+const ENABLED_STORAGE_KEY = "personae.crawler_enabled";
 
-let stopped = false;
+export interface CrawlerControl {
+  stop: () => void;
+  setEnabled: (on: boolean) => void;
+  isEnabled: () => boolean;
+  onPassStart: (callback: (() => void) | null) => void;
+}
 
-export function startCrawler(): () => void {
-  stopped = false;
+export function startCrawler(): CrawlerControl {
+  let stopped = false;
+  let enabled = true;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let passStartListener: (() => void) | null = null;
+
+  // Hydrate initial enabled flag from storage (default true).
+  void (async (): Promise<void> => {
+    try {
+      const got = await chrome.storage.local.get(ENABLED_STORAGE_KEY);
+      const stored = got[ENABLED_STORAGE_KEY];
+      if (typeof stored === "boolean") enabled = stored;
+    } catch (e) {
+      console.warn("[personae] crawler: failed to read enabled flag", e);
+    }
+  })();
 
   const tick = async (): Promise<void> => {
     if (stopped) return;
-    if (document.visibilityState === "visible") {
-      // User is looking at the tab — don't auto-click, just reschedule.
+    if (!enabled) {
       timer = setTimeout(() => void tick(), PASS_INTERVAL_MS);
       return;
     }
     try {
-      await runPass();
+      if (passStartListener) {
+        try {
+          passStartListener();
+        } catch (e) {
+          console.warn("[personae] crawler: passStartListener threw", e);
+        }
+      }
+      await runPass(() => stopped || !enabled);
     } catch (e) {
       console.warn("[personae] crawler pass failed", e);
     }
@@ -31,9 +57,25 @@ export function startCrawler(): () => void {
   // Start after a short delay so the page settles.
   timer = setTimeout(() => void tick(), INITIAL_DELAY_MS);
 
-  return (): void => {
-    stopped = true;
-    if (timer) clearTimeout(timer);
+  return {
+    stop: (): void => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
+    setEnabled: (on: boolean): void => {
+      enabled = on;
+      void (async (): Promise<void> => {
+        try {
+          await chrome.storage.local.set({ [ENABLED_STORAGE_KEY]: on });
+        } catch (e) {
+          console.warn("[personae] crawler: failed to persist enabled flag", e);
+        }
+      })();
+    },
+    isEnabled: (): boolean => enabled,
+    onPassStart: (callback: (() => void) | null): void => {
+      passStartListener = callback;
+    },
   };
 }
 
@@ -66,7 +108,7 @@ function resolveClickTarget(row: HTMLElement): HTMLElement {
   return row;
 }
 
-async function runPass(): Promise<void> {
+async function runPass(shouldAbort: () => boolean): Promise<void> {
   const rows = findThreadRows();
   if (rows.length === 0) {
     return;
@@ -83,8 +125,7 @@ async function runPass(): Promise<void> {
   }
 
   for (const target of targets) {
-    if (stopped) return;
-    if (document.visibilityState === "visible") return;
+    if (shouldAbort()) return;
     try {
       target.click();
     } catch (e) {

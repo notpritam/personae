@@ -5,6 +5,7 @@
 import { startObserver } from "./dom-observer.js";
 import { injectAndSend } from "./dom-injector.js";
 import { startCrawler } from "./auto-crawler.js";
+import { mountControlWidget } from "./control-widget.js";
 
 const MARKER = "​"; // zero-width space
 
@@ -27,9 +28,10 @@ const poll = setInterval(() => {
 }, 500);
 setTimeout(() => clearInterval(poll), 30_000);
 
-// Active crawler: rotate through threads while the tab is hidden so the
-// observer surfaces new messages. URL-agnostic — survives SPA navigation.
-startCrawler();
+// Active crawler: rotate through threads to surface new messages. URL-agnostic
+// — survives SPA navigation. Pause/resume via the floating control widget.
+const crawler = startCrawler();
+mountControlWidget(crawler);
 
 // Re-bind on SPA navigation between threads.
 let lastHref = location.href;
