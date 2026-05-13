@@ -51,3 +51,4 @@ export {
   addIdentity,
   identitiesOf,
 } from "./identity.js";
+export { readProfile, writeProfile, upsertProfile, type FanProfile } from "./profile.js";

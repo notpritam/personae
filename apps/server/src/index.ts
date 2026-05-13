@@ -27,7 +27,9 @@ import {
   appendThreadMessages,
   createPerson,
   extensionSecretPath,
+  readProfile,
   resolveIdentity,
+  upsertProfile,
   writeHomeSnapshot,
   writeInboxList,
   writeInboxSnapshot,
@@ -95,11 +97,17 @@ async function main(): Promise<void> {
           // resolves, so this is safe to call on every inbox refresh.
           for (const row of m.threads) {
             try {
-              const existing = await resolveIdentity(paired, platform, row.thread_key);
-              if (existing === null) {
-                const personId = await createPerson(paired, platform, row.thread_key);
+              let personId = await resolveIdentity(paired, platform, row.thread_key);
+              if (personId === null) {
+                personId = await createPerson(paired, platform, row.thread_key);
                 info("fan.created", { platform, handle: row.thread_key, person_id: personId });
               }
+              await upsertProfile(paired, personId, {
+                display_name: row.sender_name,
+                ...(row.avatar_url !== undefined ? { avatar_url: row.avatar_url } : {}),
+                last_seen_ts: row.last_activity_ts,
+                last_preview: row.snippet,
+              });
             } catch (err) {
               warn("fan.create_failed", {
                 platform,
@@ -126,13 +134,26 @@ async function main(): Promise<void> {
           } catch (err) {
             warn("thread_messages.append_failed", { thread_key: m.thread_key, err: String(err) });
           }
-          // Fan pipeline: ensure a person record exists for this sender.
+          // Fan pipeline: ensure a person record exists for this sender, then
+          // upsert profile with the latest scraped name / avatar / preview.
+          // msg_count here is approximate (existing+incoming); step 3 will
+          // recompute it from the canonical chat.jsonl post-mirror.
           try {
             let personId = await resolveIdentity(paired, platform, m.thread_key);
             if (personId === null) {
               personId = await createPerson(paired, platform, m.thread_key);
               info("fan.created", { platform, handle: m.thread_key, person_id: personId });
             }
+            const existingProfile = await readProfile(paired, personId);
+            const approxCount = (existingProfile?.msg_count ?? 0) + m.messages.length;
+            const last = m.messages.at(-1);
+            await upsertProfile(paired, personId, {
+              display_name: m.participant_name,
+              ...(m.participant_avatar_url !== undefined ? { avatar_url: m.participant_avatar_url } : {}),
+              last_seen_ts: new Date().toISOString(),
+              msg_count: approxCount,
+              ...(last?.text !== undefined ? { last_preview: last.text } : {}),
+            });
           } catch (err) {
             warn("fan.create_failed", {
               platform,
