@@ -206,9 +206,31 @@ function detectDirection(bubble: HTMLElement): "in" | "out" | null {
   return null; // inherit
 }
 
+// Scrolling the message region by setting `scrollTop` on the element matched
+// by [role="region"][aria-label*="Message list"] is unreliable on Business
+// Suite — the actual overflow container is often an inner virtualised wrapper,
+// so direct scrollTop assignment is a no-op. Anchoring on the first/last
+// rendered bubble and calling scrollIntoView lets the browser walk up the
+// ancestor chain and scroll the correct element. Falls back to scrollTop
+// when the region has no bubbles yet.
 export async function scrollRegionToBottom(region: HTMLElement): Promise<void> {
-  region.scrollTop = region.scrollHeight;
-  await sleep(250);
+  const bubbles = region.querySelectorAll<HTMLElement>("[data-message-id]");
+  const last = bubbles[bubbles.length - 1];
+  if (last !== undefined) {
+    last.scrollIntoView({ block: "end", behavior: "auto" });
+  } else {
+    region.scrollTop = region.scrollHeight;
+  }
+  await sleep(400);
+}
+
+export async function scrollRegionToTop(region: HTMLElement): Promise<void> {
+  const first = region.querySelector<HTMLElement>("[data-message-id]");
+  if (first !== null) {
+    first.scrollIntoView({ block: "start", behavior: "auto" });
+  } else {
+    region.scrollTop = 0;
+  }
 }
 
 // Pulls the bubble's embedded image src (photo / reel share thumbnail / sticker

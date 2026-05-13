@@ -15,6 +15,8 @@ import { log } from "../shared/logger.js";
 import {
   scrapeHeader,
   scrapeMessages,
+  scrollRegionToBottom,
+  scrollRegionToTop,
   type ThreadMessage,
   type ThreadMessagesPayload,
 } from "./thread-scraper.js";
@@ -44,7 +46,7 @@ async function deepRescrape(): Promise<{ ok: boolean; count: number; reason?: st
   let prev = countBubbles(region);
   let stable = 0;
   for (let i = 0; i < MAX_TOP_SCROLLS; i++) {
-    region.scrollTop = 0;
+    await scrollRegionToTop(region);
     await sleep(TOP_WAIT_MS);
     const next = countBubbles(region);
     log.info("chat-validator: top-scroll pass", { i, prev, next });
@@ -58,7 +60,7 @@ async function deepRescrape(): Promise<{ ok: boolean; count: number; reason?: st
   }
 
   // Step 4: back to bottom
-  region.scrollTop = region.scrollHeight;
+  await scrollRegionToBottom(region);
   await sleep(BOTTOM_WAIT_MS);
 
   // Step 5: full scrape (no tail)
