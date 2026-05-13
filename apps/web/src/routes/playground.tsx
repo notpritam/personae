@@ -21,6 +21,7 @@ import {
   type ReplyCandidate,
 } from "../lib/api.js";
 import { cn } from "../lib/cn.js";
+import { CandidateCard, LENS_LABEL } from "../components/candidate-card.js";
 
 interface ShellContext {
   selectedAvatar: string | null;
@@ -52,22 +53,6 @@ const EMPTY_SESSION: FanSession = {
   loading: false,
   error: null,
   pickedToast: null,
-};
-
-const LENS_LABEL: Record<LensName, string> = {
-  direct: "Direct",
-  curious: "Curious",
-  warm: "Warm",
-  playful: "Playful",
-  extra_concise: "Extra concise",
-};
-
-const LENS_COLOR: Record<LensName, string> = {
-  direct: "border-slate-400 bg-slate-50",
-  curious: "border-amber-400 bg-amber-50",
-  warm: "border-rose-400 bg-rose-50",
-  playful: "border-violet-400 bg-violet-50",
-  extra_concise: "border-emerald-400 bg-emerald-50",
 };
 
 function relativeTime(iso: string | undefined): string {
@@ -385,7 +370,6 @@ export function Playground(): ReactElement {
                         <CandidateCard
                           key={i}
                           candidate={c}
-                          index={i}
                           showPrompt={current.showPromptFor === i}
                           onTogglePrompt={() =>
                             patchSession(selectedFan, {
@@ -476,67 +460,6 @@ function HistoryBubble({ turn }: { turn: ChatTurn }): ReactElement {
           </span>
         )}
       </div>
-    </div>
-  );
-}
-
-interface CandidateCardProps {
-  candidate: ReplyCandidate;
-  index: number;
-  showPrompt: boolean;
-  onTogglePrompt: () => void;
-  onPick: () => void;
-  picking: boolean;
-  disabled: boolean;
-}
-
-function CandidateCard({
-  candidate,
-  showPrompt,
-  onTogglePrompt,
-  onPick,
-  picking,
-  disabled,
-}: CandidateCardProps): ReactElement {
-  const hasError = candidate.error !== undefined;
-  return (
-    <div
-      className={cn(
-        "rounded-xl border-2 p-3 flex flex-col gap-2 transition-shadow",
-        LENS_COLOR[candidate.lens],
-        disabled && "opacity-50",
-      )}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600">
-          {LENS_LABEL[candidate.lens]}
-        </span>
-        <button
-          onClick={onTogglePrompt}
-          className="text-[10px] text-gray-500 hover:text-gray-800 underline underline-offset-2"
-        >
-          {showPrompt ? "hide prompt" : "view prompt"}
-        </button>
-      </div>
-      <div className="text-sm text-gray-900 whitespace-pre-wrap min-h-[2.5rem]">
-        {hasError ? (
-          <span className="text-red-600 italic text-xs">error: {candidate.error}</span>
-        ) : (
-          candidate.text
-        )}
-      </div>
-      {showPrompt && (
-        <pre className="mt-1 p-2 bg-gray-900 text-gray-100 text-[10px] rounded overflow-x-auto whitespace-pre-wrap font-mono max-h-64 overflow-y-auto">
-          {candidate.prompt}
-        </pre>
-      )}
-      <button
-        onClick={onPick}
-        disabled={hasError || picking || disabled}
-        className="self-end text-xs px-3 py-1.5 bg-gray-900 text-white rounded hover:bg-gray-700 disabled:bg-gray-400 disabled:cursor-not-allowed"
-      >
-        {picking ? "Picking…" : "Pick this"}
-      </button>
     </div>
   );
 }

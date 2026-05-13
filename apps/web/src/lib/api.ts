@@ -242,6 +242,25 @@ export interface PendingRule {
   rule_text: string;
 }
 
+export interface ApprovalRow {
+  id: string;
+  kind: "dm_reply";
+  platform: string;
+  person_id: string | null;
+  sender_handle: string;
+  participant: string;
+  inbound_excerpt: string;
+  thread_url?: string;
+  created_at: string;
+  candidates: ReplyCandidate[];
+  status: "pending" | "sent" | "dismissed";
+  picked_index?: number;
+  picked_at?: string;
+  remark?: string;
+  /** Legacy field still emitted by the server for backwards compat. */
+  proposed_text?: string;
+}
+
 export interface LearningEvent {
   ts: string;
   kind: "playground_pick" | "approvals_pick";
@@ -550,6 +569,24 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/rules/${encodeURIComponent(ruleId)}`, {
       method: "PUT",
       body: JSON.stringify({ rule_text: ruleText }),
+    }),
+
+  // Approvals queue (real DMs awaiting operator pick)
+  listApprovals: (name: string, all = false): Promise<ApprovalRow[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/approvals${all ? "?all=1" : ""}`),
+  pickApproval: (
+    name: string,
+    id: string,
+    picked_index: number,
+    remark: string,
+  ): Promise<{ ok: true; row: ApprovalRow }> =>
+    req(`/avatars/${encodeURIComponent(name)}/approvals/${encodeURIComponent(id)}/pick`, {
+      method: "POST",
+      body: JSON.stringify({ picked_index, remark }),
+    }),
+  dismissApproval: (name: string, id: string): Promise<{ ok: true; row: ApprovalRow }> =>
+    req(`/avatars/${encodeURIComponent(name)}/approvals/${encodeURIComponent(id)}/dismiss`, {
+      method: "POST",
     }),
 
   // Posts
