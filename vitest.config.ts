@@ -7,7 +7,14 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["**/*.test.ts", "**/*.test.tsx"],
-    exclude: ["**/node_modules/**", "**/dist/**", "**/build/**", "**/.vite/**"],
+    exclude: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/build/**",
+      "**/.vite/**",
+      // extension tests require jsdom — run via `pnpm --filter @personae/extension test`
+      "extension/**",
+    ],
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
