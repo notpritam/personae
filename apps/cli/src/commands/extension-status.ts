@@ -16,5 +16,9 @@ export async function extensionStatus(): Promise<void> {
     console.error("server not reachable");
     process.exit(1);
   }
+  if (!res.ok) {
+    console.error(`server returned ${res.status}`);
+    process.exit(1);
+  }
   console.warn(await res.text());
 }

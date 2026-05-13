@@ -25,7 +25,16 @@ export class WsClient {
 
   setSecret(secret: string): void {
     this.secret = secret;
-    if (this.ws) this.ws.close();
+    // Repairing secret resets the auth_failed gate so reconnect resumes.
+    if (this.state === "auth_failed") {
+      this.setState("disconnected");
+      this.backoff = 500;
+    }
+    if (this.ws) {
+      this.ws.close();
+    } else {
+      this.connect();
+    }
   }
 
   onMessage(fn: (m: WsMessage) => void): () => void {
@@ -82,7 +91,8 @@ export class WsClient {
     };
     ws.onclose = () => {
       this.ws = null;
-      if (this.state !== "auth_failed") this.setState("disconnected");
+      if (this.state === "auth_failed") return;
+      this.setState("disconnected");
       setTimeout(() => this.connect(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
     };
