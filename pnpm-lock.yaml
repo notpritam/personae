@@ -42,6 +42,12 @@ importers:
       "@hono/node-server":
         specifier: ^1.13.0
         version: 1.19.14(hono@4.12.16)
+      "@hono/node-ws":
+        specifier: ^1.0.0
+        version: 1.3.1(@hono/node-server@1.19.14(hono@4.12.16))(hono@4.12.16)
+      "@personae/extension-bridge":
+        specifier: workspace:*
+        version: link:../../packages/extension-bridge
       "@personae/persona":
         specifier: workspace:*
         version: link:../../packages/persona
@@ -1407,6 +1413,16 @@ packages:
     engines: { node: ">=18.14.1" }
     peerDependencies:
       hono: ^4
+
+  "@hono/node-ws@1.3.1":
+    resolution:
+      {
+        integrity: sha512-vo/MwCnpJAVHBkGzWjCJ28wF45fYHAfbPZcH2rodZODHtch2GHA94KtMfusmVycTUtsLAsaNsHhtY6P8X3RQsA==,
+      }
+    engines: { node: ">=18.14.1" }
+    peerDependencies:
+      "@hono/node-server": ^1.19.11
+      hono: ^4.6.0
 
   "@isaacs/cliui@8.0.2":
     resolution:
@@ -3846,6 +3862,21 @@ packages:
         integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==,
       }
 
+  ws@8.20.1:
+    resolution:
+      {
+        integrity: sha512-It4dO0K5v//JtTXuPkfEOaI3uUN87iYPnqo/ZzqCoG3g8uhA66QUMs/SrM0YK7/NAu+r4LMh/9dq2A7k+rHs+w==,
+      }
+    engines: { node: ">=10.0.0" }
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: ">=5.0.2"
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   yallist@3.1.1:
     resolution:
       {
@@ -4363,6 +4394,15 @@ snapshots:
   "@hono/node-server@1.19.14(hono@4.12.16)":
     dependencies:
       hono: 4.12.16
+
+  "@hono/node-ws@1.3.1(@hono/node-server@1.19.14(hono@4.12.16))(hono@4.12.16)":
+    dependencies:
+      "@hono/node-server": 1.19.14(hono@4.12.16)
+      hono: 4.12.16
+      ws: 8.20.1
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
 
   "@isaacs/cliui@8.0.2":
     dependencies:
@@ -5782,6 +5822,8 @@ snapshots:
       strip-ansi: 7.2.0
 
   wrappy@1.0.2: {}
+
+  ws@8.20.1: {}
 
   yallist@3.1.1: {}
 

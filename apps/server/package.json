@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
+    "@hono/node-ws": "^1.0.0",
+    "@personae/extension-bridge": "workspace:*",
     "@personae/persona": "workspace:*",
     "@personae/types": "workspace:*",
     "better-sqlite3": "^11.3.0",

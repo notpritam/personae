@@ -6,11 +6,17 @@ import { configPath } from "@personae/persona";
 import { readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 
+export interface ExtensionConfig {
+  paired_avatar: string;
+  auto_reply: boolean;
+}
+
 export interface PersonaeConfig {
   schema_version: number;
   api_keys: { elevenlabs: string | null; replicate: string | null };
   preferences: { hil_default: "on" | "off"; backend_port: number };
   claude_code: { verified_at: string | null };
+  extension?: ExtensionConfig;
 }
 
 const DEFAULT_CONFIG: PersonaeConfig = {
