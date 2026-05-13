@@ -9,7 +9,17 @@
 // here purely as dispatchers — they delegate to the services.
 
 import { WsClient } from "./ws-client.js";
-import { openBusinessSuiteTabs } from "./services/tab-supervisor.js";
+import {
+  ensureMainTabs,
+  getReloadIntervalMinutes,
+  maybeReloadMainTabs,
+  openBusinessSuiteTabs,
+  reloadMainTabsNow,
+  setReloadIntervalMinutes,
+  startTabSupervisor,
+  TAB_ENSURE_ALARM,
+  TAB_RELOAD_ALARM,
+} from "./services/tab-supervisor.js";
 import {
   ensureWorkerTabs,
   getSenderForTab,
@@ -196,8 +206,9 @@ async function boot(): Promise<void> {
     const prev = lastState;
     lastState = s;
     if (prev !== "connected" && s === "connected") {
-      log.info("background: ws connected — opening BS tabs");
-      void openBusinessSuiteTabs();
+      log.info("background: ws connected — ensuring main BS tabs");
+      void ensureMainTabs();
+      startTabSupervisor();
       startIdleAlarm();
       startTabValidator({ listWorkerTabs, closeWorkerTab });
       startReaperAlarm();
@@ -334,6 +345,23 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     sendResponse({ state: lastState });
     return true;
   }
+  if (msg?.kind === "get_reload_interval") {
+    void getReloadIntervalMinutes().then((minutes) => sendResponse({ minutes }));
+    return true;
+  }
+  if (msg?.kind === "set_reload_interval") {
+    const m = typeof msg.minutes === "number" ? msg.minutes : NaN;
+    void setReloadIntervalMinutes(m).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg?.kind === "reload_main_tabs_now") {
+    void reloadMainTabsNow().then((r) => sendResponse(r));
+    return true;
+  }
+  if (msg?.kind === "ensure_main_tabs_now") {
+    void ensureMainTabs().then(() => sendResponse({ ok: true }));
+    return true;
+  }
   if (msg?.kind === "home_snapshot") {
     if (client) {
       const payload = (msg.payload ?? {}) as Record<string, unknown>;
@@ -439,8 +467,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           const prev = lastState;
           lastState = next;
           if (prev !== "connected" && next === "connected") {
-            log.info("background: ws connected (post-rebind) — opening BS tabs");
-            void openBusinessSuiteTabs();
+            log.info("background: ws connected (post-rebind) — ensuring main BS tabs");
+            void ensureMainTabs();
+            startTabSupervisor();
           }
         });
         client.onMessage((m) => {
@@ -475,6 +504,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     void runValidationPass();
   } else if (alarm.name === WORKER_TAB_REAPER_ALARM) {
     void runReaperPass();
+  } else if (alarm.name === TAB_ENSURE_ALARM) {
+    void ensureMainTabs();
+  } else if (alarm.name === TAB_RELOAD_ALARM) {
+    void maybeReloadMainTabs();
   }
 });
 

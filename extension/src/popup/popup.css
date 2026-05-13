@@ -44,3 +44,67 @@ button {
   font-size: 12px;
   margin-top: 8px;
 }
+.small {
+  font-size: 11px;
+  margin-top: 4px;
+}
+.sep {
+  border: 0;
+  border-top: 1px solid #ddd;
+  margin: 14px 0 10px;
+}
+.section-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #555;
+  margin: 10px 0 6px;
+}
+.row {
+  display: flex;
+  gap: 6px;
+}
+.row button {
+  flex: 1;
+}
+.secondary {
+  background: #f4f4f4;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.chip {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 4px 8px;
+  border: 1px solid #ccc;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}
+.chip.active {
+  background: #2ecc71;
+  border-color: #2ecc71;
+  color: white;
+}
+.toast {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: #eef9f1;
+  color: #1e7e3a;
+  border: 1px solid #c4e7d0;
+  font-size: 11px;
+}
