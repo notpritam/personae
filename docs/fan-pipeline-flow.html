@@ -1,0 +1,402 @@
+<!-- docs/fan-pipeline-flow.html -->
+<!-- Static HTML diagram of the fan-pipeline data flow: scrape → identity resolve → person create → chat mirror → AI extractors. Reference for architecture decisions; not served by the app. -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Personae — Fan Pipeline Flow</title>
+    <style>
+      :root {
+        --bg: #fafafa;
+        --fg: #111827;
+        --muted: #6b7280;
+        --border: #e5e7eb;
+        --accent: #2563eb;
+        --accent-soft: #dbeafe;
+        --ok: #15803d;
+        --ok-soft: #dcfce7;
+        --gap: #b91c1c;
+        --gap-soft: #fee2e2;
+        --ai: #7c3aed;
+        --ai-soft: #ede9fe;
+        --code: #f3f4f6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+        max-width: 1280px;
+        margin: 0 auto;
+        padding: 32px 24px 64px;
+        line-height: 1.55;
+      }
+      h1 { font-size: 28px; margin: 0 0 4px; }
+      h2 { font-size: 20px; margin: 32px 0 12px; border-bottom: 2px solid var(--border); padding-bottom: 6px; }
+      h3 { font-size: 16px; margin: 24px 0 8px; color: var(--muted); }
+      .lead { color: var(--muted); margin: 0 0 24px; }
+      code, .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        background: var(--code);
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+      .legend { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0 16px; font-size: 12px; }
+      .chip {
+        padding: 2px 10px;
+        border-radius: 99px;
+        border: 1px solid var(--border);
+        background: white;
+      }
+      .chip.ok { background: var(--ok-soft); border-color: #86efac; color: var(--ok); }
+      .chip.gap { background: var(--gap-soft); border-color: #fca5a5; color: var(--gap); }
+      .chip.ai { background: var(--ai-soft); border-color: #c4b5fd; color: var(--ai); }
+      .chip.note { background: var(--accent-soft); border-color: #93c5fd; color: var(--accent); }
+
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+      .card {
+        background: white;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px 14px;
+      }
+      .card h4 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+      .card p { margin: 4px 0; font-size: 13px; color: var(--muted); }
+      .card .mono { font-size: 11px; }
+      .card .status { font-size: 11px; }
+
+      .flow {
+        background: white;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 20px;
+        margin-bottom: 24px;
+      }
+      .flow header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+      .flow header h3 { margin: 0; color: var(--fg); font-size: 17px; }
+      .flow header .who { color: var(--muted); font-size: 13px; }
+      .steps { list-style: none; padding: 0; margin: 0; counter-reset: step; }
+      .steps li {
+        position: relative;
+        padding: 8px 0 8px 36px;
+        counter-increment: step;
+        font-size: 13px;
+        border-left: 2px dashed var(--border);
+        margin-left: 12px;
+      }
+      .steps li::before {
+        content: counter(step);
+        position: absolute;
+        left: -14px;
+        top: 8px;
+        width: 26px;
+        height: 26px;
+        background: var(--fg);
+        color: white;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 12px;
+      }
+      .steps li.ai::before { background: var(--ai); }
+      .steps li.gap::before { background: var(--gap); }
+      .steps li.ok::before { background: var(--ok); }
+      .steps li .where { color: var(--muted); font-size: 11px; margin-left: 8px; }
+
+      .tree { font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: pre; background: var(--code); padding: 12px; border-radius: 8px; line-height: 1.5; overflow-x: auto; }
+      .tree .ok { color: var(--ok); }
+      .tree .gap { color: var(--gap); }
+      .tree .ai { color: var(--ai); }
+
+      table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
+      th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+      th { background: var(--code); font-size: 12px; color: var(--muted); }
+
+      .gap-card { border-color: #fca5a5; background: var(--gap-soft); }
+      .ok-card { border-color: #86efac; background: var(--ok-soft); }
+      .ai-card { border-color: #c4b5fd; background: var(--ai-soft); }
+    </style>
+  </head>
+  <body>
+    <h1>Personae — Fan Pipeline Flow</h1>
+    <p class="lead">
+      How a scraped Business Suite DM becomes a tracked, indexed, AI-readable
+      fan record. Catalog of what's built, what's stubbed, what's missing.
+    </p>
+    <div class="legend">
+      <span class="chip ok">● wired</span>
+      <span class="chip gap">● gap — needs wiring</span>
+      <span class="chip ai">● AI step (claude CLI)</span>
+      <span class="chip note">● data store</span>
+    </div>
+
+    <h2>1. Data model</h2>
+    <p class="lead">Each avatar owns a directory under <code>~/.personae/avatars/&lt;avatar&gt;/</code>. Fans live as per-person folders. SQLite mirrors identity for fast lookup.</p>
+
+    <div class="grid">
+      <div class="card ok-card">
+        <h4>identity_index (SQLite)</h4>
+        <p class="mono">avatar_id, platform, handle → person_id</p>
+        <p>Fast lookup. Primary key <code>(avatar, platform, handle)</code>. Cross-platform link by sharing the same <code>person_id</code> across rows.</p>
+        <p class="status">✅ built — <code>packages/persona/src/identity.ts</code></p>
+      </div>
+      <div class="card ok-card">
+        <h4>fan_index (SQLite)</h4>
+        <p class="mono">avatar_id, person_id, display_name, msg_count, last_seen</p>
+        <p>Per-fan rollup. Aggregated stats so the dashboard doesn't have to walk JSONL on every request.</p>
+        <p class="status">🟡 table exists, never written to — gap</p>
+      </div>
+      <div class="card ok-card">
+        <h4>identity_map.jsonl</h4>
+        <p class="mono">~/avatars/&lt;a&gt;/identity_map.jsonl</p>
+        <p>Append-only canonical record of identity links. SQLite is a cache; this is the source of truth.</p>
+        <p class="status">✅ built</p>
+      </div>
+      <div class="card ok-card">
+        <h4>persons/&lt;person_id&gt;/identities.json</h4>
+        <p class="mono">{ person_id, identities: [{platform, handle, linked_at}] }</p>
+        <p>Per-person manifest of all linked identities. Updated by <code>addIdentity</code>.</p>
+        <p class="status">✅ built</p>
+      </div>
+      <div class="card gap-card">
+        <h4>persons/&lt;person_id&gt;/profile.json <em>(new)</em></h4>
+        <p class="mono">{ display_name, avatar_url, first_seen_ts, last_seen_ts, msg_count, last_preview }</p>
+        <p>Operator-and-AI-facing profile. Updated on every <code>thread_messages</code> push.</p>
+        <p class="status">❌ not yet — to build</p>
+      </div>
+      <div class="card ok-card">
+        <h4>persons/&lt;person_id&gt;/facts.md</h4>
+        <p>Schema v2 fact records with AUTO + OPERATOR sections. AI-extracted findings + operator overrides.</p>
+        <p class="status">✅ schema built (<code>people.ts</code>); not yet populated</p>
+      </div>
+      <div class="card ok-card">
+        <h4>persons/&lt;person_id&gt;/{likes,dislikes,boundaries,timeline}.md</h4>
+        <p>Two-section AUTO/OPERATOR files. AI writes the AUTO half; operator owns the OPERATOR half.</p>
+        <p class="status">✅ schema built; not yet populated</p>
+      </div>
+      <div class="card gap-card">
+        <h4>persons/&lt;person_id&gt;/context.md <em>(new)</em></h4>
+        <p>AI-generated long-form summary of this person — relationship history, tone, do's/don'ts. The avatar reads this when composing replies.</p>
+        <p class="status">❌ to build — claude CLI summarizer</p>
+      </div>
+      <div class="card gap-card">
+        <h4>persons/&lt;person_id&gt;/notes.md <em>(new)</em></h4>
+        <p>Free-text operator notes. Dashboard PUT endpoint.</p>
+        <p class="status">❌ to build</p>
+      </div>
+      <div class="card ok-card">
+        <h4>platforms/&lt;platform&gt;/&lt;handle&gt;/chat.jsonl</h4>
+        <p>Per-platform chat log keyed by handle (Phase 6 ig-handler). Append-only, deduped by message_id.</p>
+        <p class="status">✅ built — <code>platform-thread.ts</code> (currently bypassed by scrape pipeline)</p>
+      </div>
+      <div class="card ok-card">
+        <h4>scrape/threads/&lt;platform&gt;_&lt;safe&gt;.jsonl</h4>
+        <p>Raw scrape cache from the browser extension. Used by the current dashboard inbox view.</p>
+        <p class="status">✅ built — but not consolidated into person records</p>
+      </div>
+      <div class="card ok-card">
+        <h4>scrape/inbox_&lt;platform&gt;.json</h4>
+        <p>Thread-list snapshot for the inbox UI. Overwritten on each pass.</p>
+        <p class="status">✅ built</p>
+      </div>
+    </div>
+
+    <h2>2. Storage tree (target)</h2>
+    <div class="tree">~/.personae/avatars/sasaki_rin/
+├── identity.json                       <span class="ok">✓ persona basics</span>
+├── persona.md  voice.md  flux.md       <span class="ok">✓ avatar definition</span>
+├── identity_map.jsonl                  <span class="ok">✓ canonical (platform,handle)→person_id</span>
+├── people/
+│   └── prs_&lt;ulid&gt;/                    <span class="ok">✓ dir auto-created by createPerson()</span>
+│       ├── identities.json             <span class="ok">✓ linked identities</span>
+│       ├── profile.json                <span class="gap">○ NEW — display_name + stats</span>
+│       ├── facts.md                    <span class="ok">✓ schema built</span> <span class="ai">← AI populates AUTO block</span>
+│       ├── likes.md                    <span class="ok">✓ schema built</span> <span class="ai">← AI populates AUTO block</span>
+│       ├── dislikes.md                 <span class="ok">✓ schema built</span> <span class="ai">← AI populates AUTO block</span>
+│       ├── boundaries.md               <span class="ok">✓ schema built</span> <span class="ai">← AI populates AUTO block</span>
+│       ├── timeline.md                 <span class="ok">✓ schema built</span> <span class="ai">← AI populates AUTO block</span>
+│       ├── context.md                  <span class="gap">○ NEW — long-form AI summary</span>
+│       └── notes.md                    <span class="gap">○ NEW — operator-authored notes</span>
+├── platforms/
+│   ├── instagram/&lt;handle&gt;/chat.jsonl   <span class="ok">✓ per-platform chat log</span>
+│   ├── facebook/&lt;handle&gt;/chat.jsonl    <span class="ok">✓ schema ready, no scraper yet</span>
+│   └── whatsapp/&lt;handle&gt;/chat.jsonl    <span class="ok">✓ schema ready, no scraper yet</span>
+└── scrape/                             <span class="ok">✓ raw extension dump (cache)</span>
+    ├── inbox_instagram.json
+    └── threads/instagram_&lt;safe&gt;.jsonl
+
+SQLite (~/.personae/db.sqlite):
+├── identity_index    <span class="ok">avatar+platform+handle → person_id</span>
+└── fan_index         <span class="gap">○ table exists, not written</span></div>
+
+    <h2>3. Flows</h2>
+    <div class="legend">
+      <span class="chip ok">green steps already work</span>
+      <span class="chip gap">red steps need wiring</span>
+      <span class="chip ai">purple steps spawn claude CLI</span>
+    </div>
+
+    <div class="flow">
+      <header>
+        <h3>Flow A — NEW sender messages (first ever inbound)</h3>
+        <span class="who">@new_user just DM'd @_sasaki.rin on Instagram for the first time</span>
+      </header>
+      <ol class="steps">
+        <li class="ok">Extension's monitor tab sees the row appear in <code>/latest/inbox/all/</code>, scrapes it. <span class="where">inbox-list-scraper.ts</span></li>
+        <li class="ok">SW spawns a worker tab at <code>#personae-claim=new_user</code>. <span class="where">worker-tabs.ts</span></li>
+        <li class="ok">Worker tab clicks the row, conversation pane mounts, thread-scraper extracts last 10 bubbles. <span class="where">thread-scraper.ts</span></li>
+        <li class="ok">WS pushes <code>inbox_list_snapshot</code> + <code>thread_messages</code> to server. <span class="where">extension-bridge.ts</span></li>
+        <li class="ok">Server <code>writeInboxList</code> + <code>appendThreadMessages</code> → scrape/ files. <span class="where">inbox-scrape.ts</span></li>
+        <li class="gap"><strong>GAP</strong>: hook into <code>onThreadMessages</code> — call <code>resolveIdentity("instagram", "new_user")</code>. Returns null. Call <code>createPerson(...)</code>. <span class="where">identity.ts (built, not wired)</span></li>
+        <li class="gap"><strong>GAP</strong>: <code>createPerson</code> already creates <code>people/&lt;new_id&gt;/identities.json</code> and inserts into <code>identity_index</code>. ADD: also write <code>profile.json</code> with display_name, avatar_url, first_seen_ts, msg_count=N.</li>
+        <li class="gap"><strong>GAP</strong>: append each scraped bubble to <code>platforms/instagram/new_user/chat.jsonl</code> via the existing <code>appendMessage</code>. Right now only the scrape cache file is written.</li>
+        <li class="gap"><strong>GAP</strong>: bump <code>fan_index</code> row: msg_count = 1, last_seen = now.</li>
+        <li class="ai"><strong>AI step (deferred)</strong>: queue an async claude run to seed <code>context.md</code> ("introduce this new fan"). Spawns <code>claude</code> CLI with persona+voice+chat-so-far. Output goes to <code>context.md</code>. <span class="where">claude-replier.ts pattern</span></li>
+        <li class="ai"><strong>AI step (deferred)</strong>: queue claude facts-extractor — read chat tail, emit fact lines, append to <code>facts.md</code> AUTO block.</li>
+        <li class="gap"><strong>GAP</strong>: dashboard polls <code>/api/avatars/:name/fans</code>, sees the new fan, renders the card.</li>
+      </ol>
+    </div>
+
+    <div class="flow">
+      <header>
+        <h3>Flow B — EXISTING sender messages again (same platform)</h3>
+        <span class="who">@new_user sends another DM</span>
+      </header>
+      <ol class="steps">
+        <li class="ok">Same extension scrape path. <code>thread_messages</code> arrives at server.</li>
+        <li class="gap"><strong>GAP</strong>: <code>resolveIdentity("instagram", "new_user")</code> returns existing <code>person_id</code>. No createPerson needed.</li>
+        <li class="gap"><strong>GAP</strong>: append new bubbles to <code>platforms/instagram/new_user/chat.jsonl</code>, dedup by message_id.</li>
+        <li class="gap"><strong>GAP</strong>: update <code>profile.json</code> — last_seen_ts = now, msg_count += N, last_preview = newest text.</li>
+        <li class="gap"><strong>GAP</strong>: update <code>fan_index</code> row.</li>
+        <li class="ai"><strong>AI step (debounced)</strong>: if msg_count grew by ≥ N since last summary, queue claude to refresh <code>context.md</code> + facts.md AUTO.</li>
+        <li class="ok">Dashboard's 4s polling picks up the new last_seen on the fan card.</li>
+      </ol>
+    </div>
+
+    <div class="flow">
+      <header>
+        <h3>Flow C — Existing person, NEW platform identity (cross-platform link)</h3>
+        <span class="who">@new_user (Instagram) is the same human as @new.user.fb on Facebook — we want them recognized as ONE fan</span>
+      </header>
+      <ol class="steps">
+        <li class="ok">Extension scrapes Facebook inbox (today: Instagram only — Facebook scraping is gap until we wire <code>messenger</code> view).</li>
+        <li class="gap"><strong>GAP — auto-link is not built. Two options for the operator-facing link step:</strong></li>
+        <li class="gap"><strong>Option 1 (manual)</strong>: dashboard exposes a "Merge fans" UI. Operator picks the IG fan + the FB fan, hits Merge. Server calls <code>addIdentity(avatar, ig_person_id, "facebook", "new.user.fb")</code>. The FB row in <code>identity_index</code> repoints to the IG person_id. The orphaned FB person folder is archived. Both chat logs now resolve to the same fan card.</li>
+        <li class="ai"><strong>Option 2 (AI-assisted)</strong>: claude reads both <code>context.md</code>s + a few chat tails, scores similarity, suggests a merge. Operator approves with one click. Same back-end as Option 1.</li>
+        <li class="gap"><strong>GAP</strong>: under the hood, <code>addIdentity</code> already supports this — it appends to identity_map.jsonl, updates SQLite, and rewrites the person's identities.json. The chat logs stay where they are (one per platform per handle); the fan view reads from all linked identities.</li>
+        <li class="ok">After merge: a single fan card in the dashboard with TWO chat tabs (Instagram, Facebook) and one shared context.md / facts.md / notes.md.</li>
+      </ol>
+      <p class="lead" style="margin-top: 8px;">Cross-platform key insight: <strong>chat logs are per-(platform, handle)</strong>, but <strong>context/facts/notes are per-person</strong>. The person_id is the join.</p>
+    </div>
+
+    <h2>4. AI touchpoints (claude CLI)</h2>
+    <p class="lead">Local claude CLI calls. Each is a separate spawn — they don't share state.</p>
+    <div class="grid">
+      <div class="card ai-card">
+        <h4>Reply generation (existing)</h4>
+        <p class="mono">claude-replier.ts</p>
+        <p>Spawns <code>claude</code> with persona.md + voice.md + chat tail. Produces a reply string. Used by auto-reply path. <strong>Already built.</strong></p>
+      </div>
+      <div class="card ai-card">
+        <h4>Fan context seed / refresh (new)</h4>
+        <p>Spawns claude with chat tail + identities.json + existing facts.md. Output: a paragraph-level summary written to <code>context.md</code>. Refreshed on a debounce when msg_count grows ≥ N.</p>
+      </div>
+      <div class="card ai-card">
+        <h4>Facts extractor (new)</h4>
+        <p>Spawns claude with chat tail + FACT_BANLIST + facts.md schema v2 prompt. Output: zero or more fact lines to append to facts.md AUTO block. <code>FACT_BANLIST</code> + parseFacts/renderFacts already in <code>facts.ts</code>.</p>
+      </div>
+      <div class="card ai-card">
+        <h4>Likes/dislikes/boundaries/timeline (new)</h4>
+        <p>Same shape as facts extractor — one claude spawn per file, each writes only its AUTO block. <code>appendAutoBlock</code> already in <code>people.ts</code>.</p>
+      </div>
+      <div class="card ai-card">
+        <h4>Cross-platform identity merge suggestion (new, optional)</h4>
+        <p>Spawns claude with two fans' contexts side by side. Output: confidence score + reasoning. Operator confirms with a button → server calls <code>addIdentity</code>.</p>
+      </div>
+    </div>
+
+    <h2>5. Server-side write path (proposed)</h2>
+    <p class="lead">What <code>onThreadMessages</code> in <code>apps/server/src/index.ts</code> should look like after wiring:</p>
+    <div class="tree">onThreadMessages(m) {
+  await writeScrapeCache(m)                   <span class="ok">✓ already there</span>
+
+  let person_id = await resolveIdentity(avatar, m.platform, m.thread_key)
+  if (!person_id) {
+    person_id = await createPerson(avatar, m.platform, m.thread_key)   <span class="ok">✓ already in identity.ts</span>
+    await writeProfile(avatar, person_id, {                            <span class="gap">○ NEW</span>
+      display_name: m.participant_name,
+      avatar_url: m.participant_avatar_url,
+      first_seen_ts: now(),
+      msg_count: 0,
+    })
+    await queueClaudeJob('seed_context', { person_id })                <span class="ai">○ NEW</span>
+  }
+
+  for (msg of m.messages) {                                            <span class="gap">○ NEW</span>
+    await appendMessage(avatar, m.platform, m.thread_key, {            <span class="ok">✓ helper exists</span>
+      ts: msg.ts || now(),
+      dir: msg.dir,
+      text: msg.text,
+      image_url: msg.image_url,                                        <span class="gap">○ need image_url support</span>
+      message_id: msg.message_id,
+    })
+  }
+
+  await updateProfile(avatar, person_id, {                             <span class="gap">○ NEW</span>
+    last_seen_ts: now(),
+    msg_count: count_from_chat_jsonl,
+    last_preview: m.messages.at(-1)?.text,
+  })
+
+  await updateFanIndex(avatar, person_id, ...)                         <span class="gap">○ NEW</span>
+
+  if (msg_count_delta &gt;= REFRESH_THRESHOLD) {
+    await queueClaudeJob('refresh_context', { person_id })             <span class="ai">○ NEW</span>
+    await queueClaudeJob('extract_facts',   { person_id })             <span class="ai">○ NEW</span>
+  }
+}</div>
+
+    <h2>6. Dashboard surface (proposed)</h2>
+    <table>
+      <thead><tr><th>Route</th><th>What it shows</th><th>Endpoint</th></tr></thead>
+      <tbody>
+        <tr><td><code>/inbox</code></td><td>Left: list of fans sorted by last_seen. Right: fan detail with tabs <em>Chat / Facts / Likes / Dislikes / Boundaries / Timeline / Notes / Context</em></td><td><code>GET /api/avatars/:n/fans</code></td></tr>
+        <tr><td><code>/fans/:person_id</code></td><td>Full fan record. Edit notes. Trigger context refresh. View linked identities.</td><td><code>GET /api/avatars/:n/fans/:id</code></td></tr>
+        <tr><td><code>/fans/:person_id/notes</code> (PUT)</td><td>Operator-authored notes</td><td><code>PUT /api/avatars/:n/fans/:id/notes</code></td></tr>
+        <tr><td><code>/fans/:person_id/context</code> (POST)</td><td>"Regenerate context" button</td><td><code>POST /api/avatars/:n/fans/:id/refresh-context</code></td></tr>
+        <tr><td><code>/fans/:person_id/merge</code> (POST)</td><td>Manual cross-platform merge</td><td><code>POST /api/avatars/:n/fans/:id/merge?other=&lt;other_person_id&gt;</code></td></tr>
+      </tbody>
+    </table>
+
+    <h2>7. Build order (proposed)</h2>
+    <p class="lead">Each step is a separate commit, revertable. Stop at any point and we have a working subset.</p>
+    <ol>
+      <li><strong>Wire <code>createPerson</code> on <code>onThreadMessages</code></strong> — every scraped sender becomes a person_id. <code>profile.json</code> created. (no AI yet)</li>
+      <li><strong>Mirror chat into <code>platforms/&lt;p&gt;/&lt;handle&gt;/chat.jsonl</code></strong> — reuse existing <code>appendMessage</code>. image_url support added if missing.</li>
+      <li><strong>Update <code>fan_index</code> + <code>profile.json</code></strong> on every push — msg_count, last_seen, last_preview.</li>
+      <li><strong>GET /api/avatars/:n/fans</strong> + dashboard left rail repoint. Right pane shows profile header + chat tab only.</li>
+      <li><strong>Notes tab</strong> — PUT endpoint + textarea.</li>
+      <li><strong>Facts / likes / dislikes / boundaries / timeline tabs</strong> — read-only, render existing schema files.</li>
+      <li><strong>AI step 1 — claude facts extractor</strong> on a debounced trigger (msg_count delta ≥ 5 or manual button).</li>
+      <li><strong>AI step 2 — claude context summarizer</strong> on the same trigger.</li>
+      <li><strong>Cross-platform merge UI</strong> — manual first (operator picks two fans, server calls <code>addIdentity</code>).</li>
+      <li><strong>AI step 3 — claude merge-suggester</strong> on a periodic alarm. Shows banner in dashboard with "Merge?" / "Dismiss".</li>
+    </ol>
+
+    <h2>8. Open decisions for you</h2>
+    <table>
+      <thead><tr><th>Question</th><th>Default if you don't say</th></tr></thead>
+      <tbody>
+        <tr><td>Fan key — <code>person_id</code> (ULID) or just <code>handle</code>?</td><td>person_id everywhere, handle is a property of identities. Cross-platform link needs this.</td></tr>
+        <tr><td>Claude refresh threshold?</td><td>Every 5 new inbound messages OR 10 minutes since last refresh, whichever comes first. Plus a manual "Regenerate" button.</td></tr>
+        <tr><td>Auto-merge cross-platform fans, or always require operator approval?</td><td>Always require approval. AI suggests; human confirms.</td></tr>
+        <tr><td>Where does the fan's chat live?</td><td>Per-(platform, handle) <code>chat.jsonl</code>. Fan view stitches across linked identities at read time.</td></tr>
+        <tr><td>How much chat history does claude get on each summarize?</td><td>Last 50 messages, capped at ~12k chars.</td></tr>
+        <tr><td>What happens if a scraped message has no <code>message_id</code>?</td><td>Synthesize one from <code>(thread_key, ts, hash(text.slice(0,40)))</code>.</td></tr>
+      </tbody>
+    </table>
+  </body>
+</html>
