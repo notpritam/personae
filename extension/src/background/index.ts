@@ -1,8 +1,12 @@
 // extension/src/background/index.ts
-// Service-worker entry. Boots the WS client, opens the two Business Suite tabs
-// once the WS confirms connected, and exposes runtime messages for the popup
-// (get_state / rebind_secret). All scraping / outbound-reply / worker-tab
-// logic was stripped — minimal scaffold awaiting rebuild.
+// Thin SW orchestrator. Boots the WS client, then on the connect transition
+// delegates to:
+//   • services/tab-supervisor   — opens BS home + inbox tabs once
+//   • services/worker-tabs      — per-sender worker tab lifecycle + idle close
+//   • services/tab-validator    — verifies each worker tab is on the right thread
+// Runtime onMessage handlers (popup get_state / rebind_secret, scrapers
+// pushing snapshots and pings, content scripts asking claim_sender) live
+// here purely as dispatchers — they delegate to the services.
 
 import { WsClient } from "./ws-client.js";
 import { openBusinessSuiteTabs } from "./services/tab-supervisor.js";
