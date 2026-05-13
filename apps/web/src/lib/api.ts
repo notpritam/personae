@@ -591,6 +591,19 @@ export const api = {
   backfillApprovals: (name: string): Promise<{ scanned: number; eligible: number }> =>
     req(`/avatars/${encodeURIComponent(name)}/approvals/backfill`, { method: "POST" }),
 
+  // Direct DM send — bypass the candidate flow, operator types and sends.
+  // Hits the existing dm-send route (chat.jsonl write + extension outbound).
+  sendDm: (
+    name: string,
+    platform: string,
+    handle: string,
+    text: string,
+  ): Promise<{ ok: true; marker: string }> =>
+    req(`/avatars/${encodeURIComponent(name)}/dm/${encodeURIComponent(platform)}/send`, {
+      method: "POST",
+      body: JSON.stringify({ handle, text }),
+    }),
+
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
   listAllPosts: (status?: PostStatus): Promise<PostDraft[]> =>

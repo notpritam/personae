@@ -7,8 +7,10 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { useAppShell } from "../components/app-shell.js";
 import { Markdown } from "../components/markdown.js";
+import { CandidateCard } from "../components/candidate-card.js";
 import {
   api,
+  type ApprovalRow,
   type FanControls,
   type FanListEntry,
   type ScrapedThreadDoc,
@@ -95,6 +97,47 @@ function RefreshButton({ label, onClick }: RefreshButtonProps): ReactElement {
       {err !== null && <span className="text-[11px] text-red-500">{err}</span>}
     </div>
   );
+}
+
+// Cheap structural equality so the 4s poll doesn't blow away the chat pane
+// on every tick when the data hasn't actually changed. Keys on the fields
+// that drive UI: profile.last_seen_ts, msg_count, last_preview, display_name.
+function sameFansSignature(a: FanListEntry[], b: FanListEntry[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.person_id !== y.person_id) return false;
+    if (x.profile.last_seen_ts !== y.profile.last_seen_ts) return false;
+    if (x.profile.msg_count !== y.profile.msg_count) return false;
+    if (x.profile.last_preview !== y.profile.last_preview) return false;
+    if (x.profile.display_name !== y.profile.display_name) return false;
+  }
+  return true;
+}
+
+function sameApprovalSignature(a: ApprovalRow[], b: ApprovalRow[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i]!;
+    const y = b[i]!;
+    if (x.id !== y.id) return false;
+    if (x.status !== y.status) return false;
+    if (x.candidates.length !== y.candidates.length) return false;
+  }
+  return true;
+}
+
+function sameThreadSignature(a: ScrapedThreadDoc | null, b: ScrapedThreadDoc | null): boolean {
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  if (a.messages.length !== b.messages.length) return false;
+  if (a.meta.last_updated !== b.meta.last_updated) return false;
+  for (let i = 0; i < a.messages.length; i++) {
+    if (a.messages[i]!.message_id !== b.messages[i]!.message_id) return false;
+    if (a.messages[i]!.text !== b.messages[i]!.text) return false;
+  }
+  return true;
 }
 
 function groupByTsLabel(messages: ScrapedThreadMessage[]): MessageGroup[] {
@@ -637,6 +680,7 @@ export function Inbox(): ReactElement {
   const [threadLoaded, setThreadLoaded] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>("chat");
   const [filter, setFilter] = useState("");
+  const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
 
   useEffect(() => {
     if (selectedAvatar === null) {
@@ -651,7 +695,11 @@ export function Inbox(): ReactElement {
         .listFans(selectedAvatar)
         .then((list) => {
           if (cancelled) return;
-          setFans(list);
+          // Only setState when the payload actually changed — otherwise the
+          // 4s poll keeps creating new array references that force every
+          // subtree (active fan pane, chat, approvals) to re-render and
+          // flicker. Cheap shallow signature compare on stringify.
+          setFans((prev) => (sameFansSignature(prev, list) ? prev : list));
           setFansLoaded(true);
         })
         .catch(() => {
@@ -667,6 +715,41 @@ export function Inbox(): ReactElement {
       clearInterval(id);
     };
   }, [selectedAvatar]);
+
+  // Pending approvals poll — keeps the in-thread "AI suggestions" strip in
+  // sync with the global queue at ~5s.
+  useEffect(() => {
+    if (selectedAvatar === null) {
+      setApprovals([]);
+      return;
+    }
+    let cancelled = false;
+    const fetchOnce = (): void => {
+      api
+        .listApprovals(selectedAvatar)
+        .then((list) => {
+          if (cancelled) return;
+          setApprovals((prev) => (sameApprovalSignature(prev, list) ? prev : list));
+        })
+        .catch(() => {
+          if (!cancelled) setApprovals((prev) => (prev.length === 0 ? prev : []));
+        });
+    };
+    fetchOnce();
+    const id = setInterval(fetchOnce, 5_000);
+    return (): void => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [selectedAvatar]);
+
+  const reloadApprovals = (): void => {
+    if (selectedAvatar === null) return;
+    void api
+      .listApprovals(selectedAvatar)
+      .then(setApprovals)
+      .catch(() => {});
+  };
 
   // Server already sorts by last_seen_ts desc. Apply the operator's filter on
   // top — matches display_name OR any linked identity handle, case-insensitive.
@@ -685,6 +768,18 @@ export function Inbox(): ReactElement {
   const activePlatform = activeIdentity?.platform ?? null;
   const activeHandle = activeIdentity?.handle ?? null;
 
+  // Most-recent pending approval for the open fan, by (platform, handle).
+  // Used to render the in-thread "AI suggestions" strip below the chat.
+  const pendingApprovalForActive = useMemo<ApprovalRow | null>(() => {
+    if (activePlatform === null || activeHandle === null) return null;
+    const matches = approvals.filter(
+      (a) => a.status === "pending" && a.platform === activePlatform && a.sender_handle === activeHandle,
+    );
+    if (matches.length === 0) return null;
+    matches.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return matches[0] ?? null;
+  }, [approvals, activePlatform, activeHandle]);
+
   useEffect(() => {
     if (selectedAvatar === null || activePlatform === null || activeHandle === null) {
       setThreadDoc(null);
@@ -697,7 +792,10 @@ export function Inbox(): ReactElement {
         .getThreadMessages(selectedAvatar, activePlatform, activeHandle)
         .then((doc) => {
           if (cancelled) return;
-          setThreadDoc(doc);
+          // Only replace state when content actually changed — otherwise the
+          // 4s poll re-creates message arrays and the chat tab flickers /
+          // jumps scroll on every tick.
+          setThreadDoc((prev) => (sameThreadSignature(prev, doc) ? prev : doc));
           setThreadLoaded(true);
         })
         .catch(() => {
@@ -844,58 +942,263 @@ export function Inbox(): ReactElement {
             ) : rightTab !== "chat" ? (
               <ReadOnlyPane avatar={selectedAvatar} personId={active.person_id} tab={rightTab} />
             ) : (
-              <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
-                {!threadLoaded ? (
-                  <div className="text-sm text-gray-500">loading…</div>
-                ) : threadDoc === null || threadDoc.messages.length === 0 ? (
-                  <div className="text-sm text-gray-500">No messages logged for this thread yet.</div>
-                ) : (
-                  groupByTsLabel(threadDoc.messages).map((group, gi) => (
-                    <div key={`group-${gi}`} className="space-y-2">
-                      {group.ts_label !== null && group.ts_label !== "" && (
-                        <div className="flex justify-center my-3">
-                          <span className="text-[11px] text-gray-400 uppercase tracking-wide">
-                            {group.ts_label}
-                          </span>
-                        </div>
-                      )}
-                      {group.items.map((m) => {
-                        const hasText = m.text.length > 0;
-                        const hasImage = m.image_url !== undefined && m.image_url.length > 0;
-                        return (
-                          <div
-                            key={m.message_id}
-                            className={`flex ${m.dir === "out" ? "justify-end" : "justify-start"}`}
-                          >
-                            <div
-                              className={`max-w-[70%] rounded-2xl overflow-hidden ${
-                                m.dir === "out"
-                                  ? "bg-blue-500 text-white rounded-br-sm"
-                                  : "bg-gray-200 text-gray-900 rounded-bl-sm"
-                              } ${hasImage && !hasText ? "p-0" : "px-3 py-2"}`}
-                            >
-                              {hasImage && (
-                                <a href={m.image_url} target="_blank" rel="noreferrer" className="block">
-                                  <img src={m.image_url} alt="" className="max-w-full max-h-72 block" />
-                                </a>
-                              )}
-                              {hasText && (
-                                <div className={`text-sm whitespace-pre-wrap ${hasImage ? "px-3 py-2" : ""}`}>
-                                  {m.text}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))
-                )}
-              </div>
+              <ChatTab
+                avatar={selectedAvatar}
+                platform={activePlatform}
+                handle={activeHandle}
+                participantName={participantName}
+                threadDoc={threadDoc}
+                threadLoaded={threadLoaded}
+                pendingApproval={pendingApprovalForActive}
+                onApprovalChange={reloadApprovals}
+              />
             )}
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+interface ChatTabProps {
+  avatar: string;
+  platform: string | null;
+  handle: string | null;
+  participantName: string;
+  threadDoc: ScrapedThreadDoc | null;
+  threadLoaded: boolean;
+  pendingApproval: ApprovalRow | null;
+  onApprovalChange: () => void;
+}
+
+function ChatTab({
+  avatar,
+  platform,
+  handle,
+  participantName,
+  threadDoc,
+  threadLoaded,
+  pendingApproval,
+  onApprovalChange,
+}: ChatTabProps): ReactElement {
+  return (
+    <div className="flex-1 flex flex-col min-h-0">
+      <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+        {!threadLoaded ? (
+          <div className="text-sm text-gray-500">loading…</div>
+        ) : threadDoc === null || threadDoc.messages.length === 0 ? (
+          <div className="text-sm text-gray-500">No messages logged for this thread yet.</div>
+        ) : (
+          <ChatBubbles messages={threadDoc.messages} />
+        )}
+      </div>
+      {pendingApproval !== null && (
+        <PendingApprovalStrip avatar={avatar} approval={pendingApproval} onChange={onApprovalChange} />
+      )}
+      <ChatComposer
+        avatar={avatar}
+        platform={platform}
+        handle={handle}
+        participantName={participantName}
+        onSent={onApprovalChange}
+      />
+    </div>
+  );
+}
+
+function ChatBubbles({ messages }: { messages: ScrapedThreadMessage[] }): ReactElement {
+  return (
+    <>
+      {groupByTsLabel(messages).map((group, gi) => (
+        <div key={`group-${gi}`} className="space-y-2">
+          {group.ts_label !== null && group.ts_label !== "" && (
+            <div className="flex justify-center my-3">
+              <span className="text-[11px] text-gray-400 uppercase tracking-wide">{group.ts_label}</span>
+            </div>
+          )}
+          {group.items.map((m) => {
+            const hasText = m.text.length > 0;
+            const hasImage = m.image_url !== undefined && m.image_url.length > 0;
+            return (
+              <div key={m.message_id} className={`flex ${m.dir === "out" ? "justify-end" : "justify-start"}`}>
+                <div
+                  className={`max-w-[70%] rounded-2xl overflow-hidden ${
+                    m.dir === "out"
+                      ? "bg-blue-500 text-white rounded-br-sm"
+                      : "bg-gray-200 text-gray-900 rounded-bl-sm"
+                  } ${hasImage && !hasText ? "p-0" : "px-3 py-2"}`}
+                >
+                  {hasImage && (
+                    <a href={m.image_url} target="_blank" rel="noreferrer" className="block">
+                      <img src={m.image_url} alt="" className="max-w-full max-h-72 block" />
+                    </a>
+                  )}
+                  {hasText && (
+                    <div className={`text-sm whitespace-pre-wrap ${hasImage ? "px-3 py-2" : ""}`}>
+                      {m.text}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </>
+  );
+}
+
+interface PendingApprovalStripProps {
+  avatar: string;
+  approval: ApprovalRow;
+  onChange: () => void;
+}
+
+function PendingApprovalStrip({ avatar, approval, onChange }: PendingApprovalStripProps): ReactElement {
+  const [showPromptFor, setShowPromptFor] = useState<number | null>(null);
+  const [picking, setPicking] = useState<number | null>(null);
+  const [remark, setRemark] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const pick = async (idx: number): Promise<void> => {
+    if (picking !== null) return;
+    setPicking(idx);
+    setError(null);
+    try {
+      await api.pickApproval(avatar, approval.id, idx, remark.trim());
+      setRemark("");
+      setShowPromptFor(null);
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPicking(null);
+    }
+  };
+
+  const dismiss = async (): Promise<void> => {
+    if (!confirm("Dismiss these AI suggestions? Operator can still chat manually.")) return;
+    try {
+      await api.dismissApproval(avatar, approval.id);
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <div className="border-t border-amber-200 bg-amber-50/40 px-6 py-3 space-y-2">
+      <div className="flex items-center justify-between">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
+          AI suggested replies · pick one to send
+        </div>
+        <button onClick={() => void dismiss()} className="text-[10px] text-gray-500 hover:text-red-700">
+          Dismiss suggestions
+        </button>
+      </div>
+      <input
+        type="text"
+        value={remark}
+        onChange={(e) => setRemark(e.target.value)}
+        placeholder="Optional remark — why this one?"
+        className="w-full border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+      />
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+        {approval.candidates.map((c, i) => (
+          <CandidateCard
+            key={i}
+            candidate={c}
+            showPrompt={showPromptFor === i}
+            onTogglePrompt={() => setShowPromptFor(showPromptFor === i ? null : i)}
+            onPick={() => void pick(i)}
+            picking={picking === i}
+            disabled={picking !== null && picking !== i}
+            pickLabel="Send this"
+          />
+        ))}
+      </div>
+      {error !== null && (
+        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">{error}</div>
+      )}
+    </div>
+  );
+}
+
+interface ChatComposerProps {
+  avatar: string;
+  platform: string | null;
+  handle: string | null;
+  participantName: string;
+  onSent: () => void;
+}
+
+function ChatComposer({
+  avatar,
+  platform,
+  handle,
+  participantName,
+  onSent,
+}: ChatComposerProps): ReactElement {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [okPing, setOkPing] = useState(false);
+
+  const canSend = platform !== null && handle !== null && text.trim().length > 0 && !sending;
+
+  const send = async (): Promise<void> => {
+    if (!canSend || platform === null || handle === null) return;
+    setSending(true);
+    setErr(null);
+    setOkPing(false);
+    try {
+      await api.sendDm(avatar, platform, handle, text.trim());
+      setText("");
+      setOkPing(true);
+      onSent();
+      setTimeout(() => setOkPing(false), 2000);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="border-t border-gray-200 bg-white px-6 py-3">
+      <div className="flex gap-2">
+        <input
+          type="text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+          placeholder={
+            platform === null || handle === null
+              ? "Open a thread to chat"
+              : `Reply to ${participantName} directly…`
+          }
+          disabled={platform === null || handle === null || sending}
+          className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+        />
+        <button
+          onClick={() => void send()}
+          disabled={!canSend}
+          className="px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-medium hover:bg-gray-700 disabled:bg-gray-300 disabled:cursor-not-allowed"
+        >
+          {sending ? "Sending…" : "Send"}
+        </button>
+      </div>
+      {err !== null && (
+        <div className="mt-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
+          {err}
+        </div>
+      )}
+      {okPing && <div className="mt-2 text-xs text-emerald-700">Sent — extension will type it into BS.</div>}
     </div>
   );
 }

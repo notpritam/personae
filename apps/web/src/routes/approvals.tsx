@@ -53,11 +53,20 @@ export function Approvals(): ReactElement {
     void api
       .listApprovals(selectedAvatar)
       .then((list) => {
-        setRows(list);
+        // Equality check so the 10s poll doesn't blow away expanded rows
+        // and reset per-row state when the data hasn't changed.
+        setRows((prev) => {
+          if (prev.length !== list.length) return list;
+          for (let i = 0; i < prev.length; i++) {
+            if (prev[i]!.id !== list[i]!.id) return list;
+            if (prev[i]!.status !== list[i]!.status) return list;
+          }
+          return prev;
+        });
         setLoaded(true);
       })
       .catch(() => {
-        setRows([]);
+        setRows((prev) => (prev.length === 0 ? prev : []));
         setLoaded(true);
       });
   }, [selectedAvatar]);
