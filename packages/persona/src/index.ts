@@ -19,6 +19,18 @@ export {
   type InboxThreadEntry,
 } from "./inbox-snapshot.js";
 export {
+  writeInboxList,
+  readInboxList,
+  listAllInboxLists,
+  appendThreadMessages,
+  readThreadMessages,
+  type InboxList,
+  type ScrapedInboxThreadEntry,
+  type ScrapedThreadMessage,
+  type ScrapedThreadMeta,
+  type ScrapedThreadDoc,
+} from "./inbox-scrape.js";
+export {
   writeHomeSnapshot,
   readHomeSnapshot,
   listAllHomeSnapshots,
