@@ -52,7 +52,11 @@ describe("ExtensionBridge", () => {
     const sock = new FakeSocket();
     bridge.onOpen(sock as never);
     const bad = envelope(1, { type: "hello", client_id: "x", version: "0.0.0" });
-    bad.sig = bad.sig.replace(/^./, "0");
+    // Flip every hex digit so the sig is never accidentally valid
+    bad.sig = bad.sig
+      .split("")
+      .map((c) => (c === "f" ? "0" : String.fromCharCode(c.charCodeAt(0) + 1)))
+      .join("");
     bridge.onMessage(sock as never, JSON.stringify(bad));
     expect(sock.closeCode).toBe(4001);
   });

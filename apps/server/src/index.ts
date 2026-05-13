@@ -2,7 +2,10 @@
 // Hono entry — binds localhost:<port> based on config.
 
 import { serve } from "@hono/node-server";
+import { createNodeWebSocket } from "@hono/node-ws";
 import { Hono } from "hono";
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { initDb } from "./db.js";
 import { readConfig } from "./config.js";
 import { info } from "./log.js";
@@ -15,6 +18,10 @@ import { memory } from "./routes/memory.js";
 import { state } from "./routes/state.js";
 import { assets } from "./routes/assets.js";
 import { avatarPosts, allPosts } from "./routes/posts.js";
+import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
+import { ExtensionBridge } from "./ws/extension-bridge.js";
+import { OutboundQueue } from "./ws/outbound-queue.js";
+import { extensionSecretPath } from "@personae/persona";
 
 async function main(): Promise<void> {
   await initDb();
@@ -22,6 +29,45 @@ async function main(): Promise<void> {
   const port = cfg.preferences.backend_port;
 
   const app = new Hono();
+
+  mountExtensionPairing(app);
+
+  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  const outboundQueue = new OutboundQueue();
+
+  const paired = cfg.extension?.paired_avatar;
+  let bridge: ExtensionBridge | null = null;
+
+  if (paired && existsSync(extensionSecretPath())) {
+    const secret = (await readFile(extensionSecretPath(), "utf8")).trim();
+    bridge = new ExtensionBridge({
+      secret,
+      pairedAvatar: paired,
+      queue: outboundQueue,
+      onInbound: () => {
+        // Task 7 wires this to ig-handler.processInboundDM
+      },
+    });
+    const liveBridge = bridge;
+    app.get(
+      "/ws/extension",
+      upgradeWebSocket(() => ({
+        onOpen: (_evt: unknown, ws: unknown) => liveBridge.onOpen(ws as never),
+        onClose: () => liveBridge.onClose(),
+        onMessage: (evt: { data: unknown }, ws: unknown) =>
+          liveBridge.onMessage(ws as never, typeof evt.data === "string" ? evt.data : ""),
+      })),
+    );
+    info("ws.extension.mounted", { avatar: paired });
+  } else {
+    info("ws.extension.skipped", { reason: "extension config not set" });
+  }
+
+  mountExtensionStatus(app, () => ({
+    connected: bridge?.isConnected() ?? false,
+    paired_avatar: paired ?? null,
+  }));
+
   app.route("/health", health);
   app.route("/config", configRoute);
   app.route("/avatars", avatars);
@@ -42,7 +88,10 @@ async function main(): Promise<void> {
   app.route("/avatars", perAvatar);
   app.route("/posts", allPosts);
 
-  serve({ fetch: app.fetch, port }, () => info("listening", { port, url: `http://localhost:${port}` }));
+  const server = serve({ fetch: app.fetch, port }, () =>
+    info("listening", { port, url: `http://localhost:${port}` }),
+  );
+  injectWebSocket(server);
 }
 
 void main();
