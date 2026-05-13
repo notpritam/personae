@@ -72,11 +72,12 @@ async function deepRescrape(): Promise<{ ok: boolean; count: number; reason?: st
     thread_key: header.participant_name,
     participant_name: header.participant_name,
     messages: all,
+    replace: true,
   };
   if (header.participant_avatar_url !== undefined) {
     payload.participant_avatar_url = header.participant_avatar_url;
   }
-  log.info("chat-validator: pushing deep thread_messages", {
+  log.info("chat-validator: pushing deep thread_messages (replace)", {
     participant: header.participant_name,
     count: all.length,
   });

@@ -93,6 +93,7 @@ async function main(): Promise<void> {
           m.participant_name,
           m.participant_avatar_url,
           m.messages,
+          { replace: m.replace === true },
         ).catch((err) =>
           warn("thread_messages.append_failed", { thread_key: m.thread_key, err: String(err) }),
         );

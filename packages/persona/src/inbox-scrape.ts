@@ -123,6 +123,10 @@ function messagesDiffer(a: ScrapedThreadMessage, b: ScrapedThreadMessage): boole
   return a.dir !== b.dir || a.text !== b.text || a.ts_label !== b.ts_label;
 }
 
+export interface AppendThreadMessagesOptions {
+  replace?: boolean;
+}
+
 export async function appendThreadMessages(
   avatarName: string,
   platform: string,
@@ -130,10 +134,27 @@ export async function appendThreadMessages(
   participantName: string,
   participantAvatarUrl: string | undefined,
   messages: ScrapedThreadMessage[],
+  opts: AppendThreadMessagesOptions = {},
 ): Promise<void> {
   const jsonlPath = threadJsonlPath(avatarName, platform, threadKey);
   const metaPath = threadMetaPath(avatarName, platform, threadKey);
   await mkdir(dirname(jsonlPath), { recursive: true });
+
+  // Replace mode: the caller is asserting `messages` is the authoritative
+  // full content for this thread (e.g. chat-validator deep_rescrape). Wipe
+  // the file completely. Cures cross-thread contamination accumulated by
+  // earlier mis-classified scrapes.
+  if (opts.replace === true) {
+    const lines = messages.map((m) => JSON.stringify(m));
+    await atomicWrite(jsonlPath, lines.length > 0 ? lines.join("\n") + "\n" : "");
+    const meta: ScrapedThreadMeta = {
+      participant_name: participantName,
+      participant_avatar_url: participantAvatarUrl,
+      last_updated: new Date().toISOString(),
+    };
+    await atomicWrite(metaPath, JSON.stringify(meta, null, 2) + "\n");
+    return;
+  }
 
   // Existing messages keyed by message_id, insertion order = existing
   // chronological order on disk.

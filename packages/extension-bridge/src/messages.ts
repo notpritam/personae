@@ -82,6 +82,11 @@ const ThreadMessages = z.object({
   participant_name: z.string(),
   participant_avatar_url: z.string().optional(),
   messages: z.array(ThreadMessage),
+  // When true, treat the messages array as the FULL authoritative content for
+  // this thread — persistence layer should REPLACE the file rather than merge.
+  // Used by chat-validator's deep_rescrape to wipe cross-thread contamination
+  // accumulated from earlier mis-classified scrapes.
+  replace: z.boolean().optional(),
 });
 
 const HomeRecentPost = z.object({

@@ -29,6 +29,7 @@ export interface ThreadMessagesPayload {
   participant_name: string;
   participant_avatar_url?: string;
   messages: ThreadMessage[];
+  replace?: boolean;
 }
 
 // Top-level so EVERY worker tab installs the listener regardless of whether
