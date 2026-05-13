@@ -316,6 +316,26 @@ export const api = {
     req<ScrapedThreadDoc>(
       `/avatars/${encodeURIComponent(name)}/inbox/${platform}/${encodeURIComponent(thread_key)}/messages`,
     ).catch(() => null),
+  refreshInbox: async (name: string, platform: string): Promise<void> => {
+    const res = await fetch(`${BASE}/avatars/${encodeURIComponent(name)}/inbox/${platform}/refresh`, {
+      method: "POST",
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  },
+  refreshThread: async (name: string, platform: string, thread_key: string): Promise<void> => {
+    const res = await fetch(
+      `${BASE}/avatars/${encodeURIComponent(name)}/inbox/${platform}/${encodeURIComponent(thread_key)}/refresh`,
+      { method: "POST" },
+    );
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  },
+  deepRescrapeThread: async (name: string, platform: string, thread_key: string): Promise<void> => {
+    const res = await fetch(
+      `${BASE}/avatars/${encodeURIComponent(name)}/inbox/${platform}/${encodeURIComponent(thread_key)}/deep-rescrape`,
+      { method: "POST" },
+    );
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  },
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

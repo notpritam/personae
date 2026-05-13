@@ -51,6 +51,50 @@ interface MessageGroup {
   items: ScrapedThreadMessage[];
 }
 
+interface RefreshButtonProps {
+  label: string;
+  onClick: () => Promise<void>;
+}
+
+function RefreshButton({ label, onClick }: RefreshButtonProps): ReactElement {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const handle = async (): Promise<void> => {
+    if (busy) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      await onClick();
+    } catch (e) {
+      setErr(String(e instanceof Error ? e.message : e));
+    } finally {
+      // 3s lockout so we don't spam the extension.
+      setTimeout(() => setBusy(false), 3_000);
+    }
+  };
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        onClick={() => {
+          void handle();
+        }}
+        disabled={busy}
+        className="text-xs px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+      >
+        {busy && (
+          <span
+            aria-hidden
+            className="inline-block w-3 h-3 rounded-full border-2 border-gray-300 border-t-gray-600 animate-spin"
+          />
+        )}
+        <span>{label}</span>
+      </button>
+      {err !== null && <span className="text-[11px] text-red-500">{err}</span>}
+    </div>
+  );
+}
+
 function groupByTsLabel(messages: ScrapedThreadMessage[]): MessageGroup[] {
   const groups: MessageGroup[] = [];
   let current: MessageGroup | null = null;
@@ -153,7 +197,15 @@ export function Inbox(): ReactElement {
     <div className="grid grid-cols-[minmax(280px,30%)_1fr] h-screen">
       <aside className="border-r border-gray-200 bg-white overflow-y-auto">
         <div className="p-4 border-b border-gray-100">
-          <h1 className="text-lg font-semibold">Inbox</h1>
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-lg font-semibold">Inbox</h1>
+            {inboxList !== null && (
+              <RefreshButton
+                label="Refresh all"
+                onClick={() => api.refreshInbox(selectedAvatar, inboxList.platform)}
+              />
+            )}
+          </div>
           {inboxList !== null && (
             <div className="text-[11px] text-gray-400 mt-1">
               {inboxList.platform} · updated {formatLastActivity(inboxList.updated_at)}
@@ -221,6 +273,20 @@ export function Inbox(): ReactElement {
                 <div className="font-semibold">{participantName}</div>
                 <div className="text-xs text-gray-500">{inboxList?.platform ?? ""}</div>
               </div>
+              {inboxList !== null && active !== null && (
+                <div className="ml-auto flex items-center gap-2">
+                  <RefreshButton
+                    label="Refresh"
+                    onClick={() => api.refreshThread(selectedAvatar, inboxList.platform, active.thread_key)}
+                  />
+                  <RefreshButton
+                    label="Deep validate"
+                    onClick={() =>
+                      api.deepRescrapeThread(selectedAvatar, inboxList.platform, active.thread_key)
+                    }
+                  />
+                </div>
+              )}
             </header>
             <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
               {!threadLoaded ? (
