@@ -1119,15 +1119,17 @@ function PendingApprovalStrip({ avatar, approval, onChange }: PendingApprovalStr
   const [picking, setPicking] = useState<number | null>(null);
   const [remark, setRemark] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [markDone, setMarkDone] = useState(false);
 
   const pick = async (idx: number): Promise<void> => {
     if (picking !== null) return;
     setPicking(idx);
     setError(null);
     try {
-      await api.pickApproval(avatar, approval.id, idx, remark.trim());
+      await api.pickApproval(avatar, approval.id, idx, remark.trim(), { mark_done: markDone });
       setRemark("");
       setShowPromptFor(null);
+      setMarkDone(false);
       onChange();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1163,6 +1165,15 @@ function PendingApprovalStrip({ avatar, approval, onChange }: PendingApprovalStr
         placeholder="Optional remark — why this one?"
         className="w-full border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
       />
+      <label className="flex items-center gap-2 text-[11px] text-amber-900 select-none cursor-pointer">
+        <input
+          type="checkbox"
+          checked={markDone}
+          onChange={(e) => setMarkDone(e.target.checked)}
+          className="rounded border-amber-400"
+        />
+        <span>Mark conversation as Done after sending (archives in Business Suite + closes worker tab)</span>
+      </label>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
         {approval.candidates.map((c, i) => (
           <CandidateCard

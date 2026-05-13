@@ -255,9 +255,23 @@ async function dispatchOutboundReply(m: OutboundReplyMsg): Promise<void> {
       text: m.text,
       expected_sender: m.sender_handle,
       ...(Array.isArray(m.messages) && m.messages.length > 1 ? { messages: m.messages } : {}),
-    })) as { ok?: boolean; reason?: string; sent_count?: number };
+      ...(m.mark_done === true ? { mark_done: true } : {}),
+    })) as {
+      ok?: boolean;
+      reason?: string;
+      sent_count?: number;
+      mark_done_clicked?: boolean;
+    };
     log.info("background: send_reply result", { sender: m.sender_handle, result });
     reportSendResult(m.platform, m.sender_handle, result?.ok === true, result?.reason);
+    // If we asked for Move-to-Done and the click landed, the conversation is
+    // archived in BS — close the worker tab so the per-sender LRU map drops
+    // it and a future inbound spawns a fresh tab if needed.
+    if (m.mark_done === true && result?.ok === true && result.mark_done_clicked === true) {
+      log.info("background: closing worker tab after mark_done", { tabId, sender: m.sender_handle });
+      await new Promise((r) => setTimeout(r, 600));
+      void closeWorkerTab(tabId);
+    }
   } catch (e) {
     log.warn("background: send_reply dispatch failed", e);
     reportSendResult(m.platform, m.sender_handle, false, e instanceof Error ? e.message : String(e));

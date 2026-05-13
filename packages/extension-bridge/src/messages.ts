@@ -39,6 +39,10 @@ const OutboundReply = z.object({
    *  delay between them. `text` is the joined preview for chat.jsonl /
    *  audit; the actual sendable list is `messages`. */
   messages: z.array(z.string().min(1).max(2000)).max(5).optional(),
+  /** When true: after a successful send, click the thread header's "Move
+   *  to Done" tick and close the worker tab. Lets operators clear a
+   *  conversation off the active queue in one step. */
+  mark_done: z.boolean().optional(),
   marker: z.string(),
 });
 

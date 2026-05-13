@@ -77,11 +77,13 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
     const body = (await c.req.json().catch(() => ({}))) as {
       picked_index?: unknown;
       remark?: unknown;
+      mark_done?: unknown;
     };
     if (typeof body.picked_index !== "number") {
       return c.json({ error: "picked_index must be a number" }, 400);
     }
     const remark = typeof body.remark === "string" ? body.remark : "";
+    const markDone = body.mark_done === true;
 
     const before = await getApproval(name, id);
     if (!before) return c.json({ error: "not found" }, 404);
@@ -179,6 +181,7 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
             sender_handle: row.sender_handle,
             text: picked.text,
             ...(messages.length > 1 ? { messages } : {}),
+            ...(markDone ? { mark_done: true } : {}),
             marker: MARKER,
           });
         } else {

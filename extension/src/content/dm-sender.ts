@@ -15,6 +15,9 @@ import { scrapeHeader } from "./thread-scraper.js";
 
 const EDITOR_SELECTOR = '[role="textbox"][contenteditable="true"][aria-placeholder*="Reply"]';
 const SUBMIT_SELECTOR = '[aria-label="Submit"][role="button"]';
+// "Move to Done" is the green tick in the BS detail-view header that
+// archives the conversation. data-surface ends with header_done_button.
+const DONE_BUTTON_SELECTOR = '[data-surface$="header_done_button"][role="button"]';
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
@@ -113,10 +116,30 @@ function burstDelayMs(): number {
   return 1200 + Math.floor(Math.random() * 1600);
 }
 
+async function clickDoneIfPresent(): Promise<boolean> {
+  // Run after a brief settle delay — BS sometimes re-renders the detail
+  // header just after a successful submit.
+  await sleep(800);
+  const btn = document.querySelector<HTMLElement>(DONE_BUTTON_SELECTOR);
+  if (!btn) {
+    log.warn("dm-sender: mark_done requested but Move-to-Done button not found");
+    return false;
+  }
+  btn.click();
+  log.info("dm-sender: clicked Move to Done");
+  return true;
+}
+
 async function performSend(
-  payload: { text: string; messages?: string[] },
+  payload: { text: string; messages?: string[]; mark_done?: boolean },
   expectedSender: string,
-): Promise<{ ok: boolean; reason?: string; sent_to?: string; sent_count?: number }> {
+): Promise<{
+  ok: boolean;
+  reason?: string;
+  sent_to?: string;
+  sent_count?: number;
+  mark_done_clicked?: boolean;
+}> {
   if (expectedSender.trim().length === 0) return { ok: false, reason: "no_expected_sender" };
 
   // Pick the actual send sequence. Single-message payloads stay on the
@@ -160,7 +183,17 @@ async function performSend(
     }
   }
 
-  return { ok: true, sent_to: participant, sent_count: sentCount };
+  let markDoneClicked = false;
+  if (payload.mark_done === true) {
+    markDoneClicked = await clickDoneIfPresent();
+  }
+
+  return {
+    ok: true,
+    sent_to: participant,
+    sent_count: sentCount,
+    ...(payload.mark_done === true ? { mark_done_clicked: markDoneClicked } : {}),
+  };
 }
 
 let installed = false;
@@ -175,12 +208,21 @@ export function installDmSender(): void {
     const messages = Array.isArray(msg.messages)
       ? (msg.messages.filter((m: unknown) => typeof m === "string") as string[])
       : undefined;
+    const markDone = msg.mark_done === true;
     log.info("dm-sender: send_reply received", {
       text_preview: text.slice(0, 40),
       expected_sender: expectedSender,
       burst_count: messages?.length ?? 1,
+      mark_done: markDone,
     });
-    performSend({ text, ...(messages !== undefined ? { messages } : {}) }, expectedSender)
+    performSend(
+      {
+        text,
+        ...(messages !== undefined ? { messages } : {}),
+        ...(markDone ? { mark_done: true } : {}),
+      },
+      expectedSender,
+    )
       .then((result) => sendResponse(result))
       .catch((err) => {
         log.warn("dm-sender: performSend threw", err);

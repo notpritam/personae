@@ -662,10 +662,15 @@ export const api = {
     id: string,
     picked_index: number,
     remark: string,
+    opts: { mark_done?: boolean } = {},
   ): Promise<{ ok: true; row: ApprovalRow }> =>
     req(`/avatars/${encodeURIComponent(name)}/approvals/${encodeURIComponent(id)}/pick`, {
       method: "POST",
-      body: JSON.stringify({ picked_index, remark }),
+      body: JSON.stringify({
+        picked_index,
+        remark,
+        ...(opts.mark_done === true ? { mark_done: true } : {}),
+      }),
     }),
   dismissApproval: (name: string, id: string): Promise<{ ok: true; row: ApprovalRow }> =>
     req(`/avatars/${encodeURIComponent(name)}/approvals/${encodeURIComponent(id)}/dismiss`, {
