@@ -20,5 +20,5 @@ export default defineConfig({
       "@personae/extension-bridge": resolve(__dirname, "../packages/extension-bridge/src/messages.ts"),
     },
   },
-  test: { environment: "jsdom" },
+  test: { environment: "jsdom", exclude: ["dist-types/**", "node_modules/**"] },
 });
