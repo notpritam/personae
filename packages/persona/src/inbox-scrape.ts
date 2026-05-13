@@ -5,7 +5,7 @@
 // deduped on message_id so repeated scrapes don't duplicate rows.
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, appendFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { atomicWrite } from "./atomic-write.js";
 import { avatarDir } from "./workspace.js";
@@ -102,21 +102,25 @@ export async function listAllInboxLists(avatarName: string): Promise<InboxList[]
   return out;
 }
 
-async function readExistingMessageIds(path: string): Promise<Set<string>> {
-  const ids = new Set<string>();
-  if (!existsSync(path)) return ids;
+async function readExistingMessages(path: string): Promise<Map<string, ScrapedThreadMessage>> {
+  const map = new Map<string, ScrapedThreadMessage>();
+  if (!existsSync(path)) return map;
   const raw = await readFile(path, "utf8");
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     try {
-      const obj = JSON.parse(trimmed) as { message_id?: unknown };
-      if (typeof obj.message_id === "string") ids.add(obj.message_id);
+      const obj = JSON.parse(trimmed) as ScrapedThreadMessage;
+      if (typeof obj.message_id === "string") map.set(obj.message_id, obj);
     } catch {
       // skip corrupt lines
     }
   }
-  return ids;
+  return map;
+}
+
+function messagesDiffer(a: ScrapedThreadMessage, b: ScrapedThreadMessage): boolean {
+  return a.dir !== b.dir || a.text !== b.text || a.ts_label !== b.ts_label;
 }
 
 export async function appendThreadMessages(
@@ -131,15 +135,26 @@ export async function appendThreadMessages(
   const metaPath = threadMetaPath(avatarName, platform, threadKey);
   await mkdir(dirname(jsonlPath), { recursive: true });
 
-  const existing = await readExistingMessageIds(jsonlPath);
-  const toAppend: string[] = [];
+  // Existing messages keyed by message_id, insertion-order preserved by Map.
+  const merged = await readExistingMessages(jsonlPath);
+  let dirty = false;
   for (const msg of messages) {
-    if (existing.has(msg.message_id)) continue;
-    existing.add(msg.message_id);
-    toAppend.push(JSON.stringify(msg));
+    const existing = merged.get(msg.message_id);
+    if (existing === undefined) {
+      // New — append at end.
+      merged.set(msg.message_id, msg);
+      dirty = true;
+    } else if (messagesDiffer(existing, msg)) {
+      // Same message_id, fields changed (e.g. dir was wrong before today's
+      // fix). Update in place — keeps original position via Map semantics.
+      merged.set(msg.message_id, msg);
+      dirty = true;
+    }
   }
-  if (toAppend.length > 0) {
-    await appendFile(jsonlPath, toAppend.join("\n") + "\n", "utf8");
+
+  if (dirty) {
+    const lines = Array.from(merged.values()).map((m) => JSON.stringify(m));
+    await atomicWrite(jsonlPath, lines.length > 0 ? lines.join("\n") + "\n" : "");
   }
 
   const meta: ScrapedThreadMeta = {
