@@ -2,6 +2,8 @@
 // Ensures a pinned, background Business Suite inbox tab is always available
 // while the extension is paired. Reopens if closed.
 
+import { isWorkerTab } from "./worker-tabs.js";
+
 const INBOX_URL = "https://business.facebook.com/latest/inbox/instagram_direct";
 const URL_PATTERN = "https://business.facebook.com/latest/inbox/*";
 const INBOX_PATH_PREFIX = "/latest/inbox/instagram_direct";
@@ -61,6 +63,7 @@ function handleStartup(): void {
 function handleUpdated(tabId: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab): void {
   if (!supervisorActive) return;
   if (tabId !== trackedTabId) return;
+  if (isWorkerTab(tabId)) return;
   if (typeof changeInfo.url !== "string") return;
   let url: URL;
   try {

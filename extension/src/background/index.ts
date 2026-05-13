@@ -3,6 +3,7 @@
 
 import { WsClient } from "./ws-client.js";
 import { ensureInboxTab, startInboxTabSupervisor, getTrackedTabId } from "./inbox-tab.js";
+import { spawnWorkerTab, isWorkerTab } from "./worker-tabs.js";
 import { getSecret } from "../shared/storage.js";
 import type { ConnState } from "./ws-client.js";
 import type { OutboundReplyMsg, WsMessage } from "@personae/extension-bridge";
@@ -63,6 +64,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.kind === "inbound_dm") {
     client?.send(msg.payload as WsMessage);
     sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "new_activity") {
+    const payload = msg.payload as { thread_url: string; thread_id: string };
+    void spawnWorkerTab(payload.thread_url, payload.thread_id);
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "is_worker_tab") {
+    const senderId = _sender.tab?.id;
+    sendResponse({ worker: typeof senderId === "number" ? isWorkerTab(senderId) : false });
     return true;
   }
   if (msg?.kind === "get_state") {

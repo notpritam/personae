@@ -4,8 +4,12 @@
 
 import { startObserver } from "./dom-observer.js";
 import { injectAndSend } from "./dom-injector.js";
-import { startCrawler } from "./auto-crawler.js";
-import { mountControlWidget } from "./control-widget.js";
+// Reactive mode (Phase 6): the in-place rotation crawler is disabled — the
+// monitor tab now stays on the inbox list view and the thread-list observer
+// fires per-thread worker tabs instead. auto-crawler / control-widget intentionally
+// not imported here; flip the import back + restore the startCrawler() call below
+// to revert to active rotation if needed.
+import { startThreadListObserver } from "./thread-list-observer.js";
 
 const MARKER = "​"; // zero-width space
 
@@ -28,10 +32,18 @@ const poll = setInterval(() => {
 }, 500);
 setTimeout(() => clearInterval(poll), 30_000);
 
-// Active crawler: rotate through threads to surface new messages. URL-agnostic
-// — survives SPA navigation. Pause/resume via the floating control widget.
-const crawler = startCrawler();
-mountControlWidget(crawler);
+// REACTIVE: thread-list observer that emits per-thread activity events. Only
+// runs on the monitor tab — worker tabs (spawned by the service worker) skip
+// this so we don't get an infinite spawn loop. Gating is done by asking the
+// service worker via the `is_worker_tab` runtime message.
+chrome.runtime.sendMessage({ kind: "is_worker_tab" }, (resp: { worker: boolean } | undefined) => {
+  if (resp?.worker) return;
+  startThreadListObserver({
+    onActivity: (activity) => {
+      void chrome.runtime.sendMessage({ kind: "new_activity", payload: activity });
+    },
+  });
+});
 
 // Re-bind on SPA navigation between threads.
 let lastHref = location.href;
