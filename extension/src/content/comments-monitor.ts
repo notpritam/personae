@@ -9,9 +9,18 @@
 
 import { log } from "../shared/logger.js";
 import type { StatusWidget } from "./status-widget.js";
+import { scrapeCurrentPostDetail, waitForDetailView } from "./comment-scraper.js";
 
 const SCRAPE_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const POST_LIST_ROW_SELECTOR = '[data-pagelet="BizP13NInboxCommentListView"] [class*="_at41"]';
+
+// Between-post settle time. After clicking a row, BS pushes the new
+// selected_item_id into the URL and starts hydrating the detail pane.
+// We give it this long after the URL change before scraping.
+const POST_HYDRATE_WAIT_MS = 2_500;
+// Cap how many posts we scrape per pass — at 5-8s per post a long scroll
+// can otherwise wedge the tab. Operator can re-trigger manually.
+const POSTS_PER_PASS = 15;
 
 interface PostListRow {
   caption: string;
@@ -90,6 +99,72 @@ async function pushSnapshot(rows: PostListRow[]): Promise<void> {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+// Wait for location.search.selected_item_id to change to a different value
+// from the previous one — indicates BS has navigated into the new post.
+async function waitForPostSwitch(prevMetaId: string | null, timeoutMs = 5_000): Promise<string | null> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const url = new URL(location.href);
+    const id = url.searchParams.get("selected_item_id");
+    if (id !== null && id !== prevMetaId) return id;
+    await sleep(120);
+  }
+  return null;
+}
+
+// Click each post-list row sequentially, scrape its detail pane, push to
+// background. Locked design decision was "batches of 5 in parallel" but we
+// can't open posts in separate tabs without knowing selected_item_id ahead
+// of time — and capturing those requires clicking each row anyway. Doing it
+// sequentially in-tab is the simplest correct approach. Revisit if a creator
+// has so many posts that this pass takes >5min.
+async function scrapeAllPostDetails(widget?: StatusWidget): Promise<number> {
+  const rowNodes = Array.from(document.querySelectorAll<HTMLElement>(POST_LIST_ROW_SELECTOR)).slice(
+    0,
+    POSTS_PER_PASS,
+  );
+  let prevMetaId: string | null = new URL(location.href).searchParams.get("selected_item_id");
+  let scraped = 0;
+  for (let i = 0; i < rowNodes.length; i++) {
+    const row = rowNodes[i];
+    if (!row) continue;
+    try {
+      row.click();
+      const metaId = await waitForPostSwitch(prevMetaId);
+      if (metaId === null) {
+        log.warn("comments-monitor: post switch didn't happen", { idx: i, prev: prevMetaId });
+        continue;
+      }
+      prevMetaId = metaId;
+      // Let the detail view finish hydrating — comment-scraper has its own
+      // waitForDetailView guard but BS sometimes mounts the pane skeleton
+      // before populating comments, so we settle a beat first.
+      await waitForDetailView(8_000);
+      await sleep(POST_HYDRATE_WAIT_MS);
+
+      const detail = await scrapeCurrentPostDetail();
+      if (!detail) {
+        log.warn("comments-monitor: detail scrape returned null", { idx: i, meta_post_id: metaId });
+        continue;
+      }
+      widget?.recordActivity("post_detail", `${detail.comments.length}c · ${detail.caption.slice(0, 30)}`);
+      try {
+        await chrome.runtime.sendMessage({ kind: "instagram_post_detail_snapshot", payload: detail });
+      } catch (e) {
+        log.warn("comments-monitor: detail push failed", e);
+      }
+      scraped++;
+    } catch (e) {
+      log.warn("comments-monitor: row scrape threw", { idx: i, err: String(e) });
+    }
+  }
+  return scraped;
+}
+
 export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void } {
   log.info("comments-monitor: started");
   widget?.setRole("comments_monitor", "scraping every 30min");
@@ -102,6 +177,14 @@ export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void 
       const rows = scrapePostList();
       widget?.recordActivity("comments_post_list", `${rows.length} posts`);
       await pushSnapshot(rows);
+
+      // P2: after pushing the post-list snapshot, click into each post and
+      // scrape its comments. Sequential in-tab to keep complexity low.
+      if (rows.length > 0) {
+        widget?.recordActivity("post_details_starting", `${Math.min(rows.length, POSTS_PER_PASS)} posts`);
+        const count = await scrapeAllPostDetails(widget);
+        widget?.recordActivity("post_details_done", `${count} scraped`);
+      }
     } catch (e) {
       log.warn("comments-monitor: tick threw", e);
       widget?.recordError(String(e));

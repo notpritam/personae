@@ -66,6 +66,14 @@ export {
 } from "./people.js";
 export { parseFacts, renderFacts, FACT_BANLIST } from "./facts.js";
 export {
+  computeCommentId,
+  readComments,
+  upsertComments,
+  type ScrapedComment,
+  type CommentStatus,
+  type UpsertCommentsResult,
+} from "./comments.js";
+export {
   computePostId,
   readPostMetadata,
   writePostMetadata,

@@ -93,7 +93,40 @@ CREATE TABLE IF NOT EXISTS post_stats_history (
   comments_count INTEGER,
   PRIMARY KEY (post_id, scraped_at)
 );
+
+-- P2: One row per comment we've ever scraped. Lets us answer "how many
+-- comments has this fan left across all posts" without walking every
+-- comments.jsonl file.
+CREATE TABLE IF NOT EXISTS comment_index (
+  comment_id        TEXT PRIMARY KEY,
+  post_id           TEXT NOT NULL,
+  avatar_id         TEXT NOT NULL,
+  person_id         TEXT,
+  commenter_handle  TEXT NOT NULL,
+  utime             INTEGER NOT NULL,
+  text_preview      TEXT,
+  likes_count       INTEGER NOT NULL DEFAULT 0,
+  status            TEXT NOT NULL DEFAULT 'pending',
+  first_seen_at     TEXT NOT NULL,
+  last_seen_at      TEXT NOT NULL,
+  replied_at        TEXT,
+  approval_id       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_comment_post ON comment_index(post_id, utime DESC);
+CREATE INDEX IF NOT EXISTS idx_comment_person ON comment_index(person_id);
+CREATE INDEX IF NOT EXISTS idx_comment_status ON comment_index(avatar_id, status);
+
 `;
+
+// P2 additive column on the existing post_index table. SQLite has no
+// `ADD COLUMN IF NOT EXISTS`, so we check pragma table_info and only ALTER
+// when the column is missing.
+function ensureMetaPostIdColumn(sqlite: Database.Database): void {
+  type ColInfo = { name: string };
+  const cols = sqlite.prepare("PRAGMA table_info(post_index)").all() as ColInfo[];
+  if (cols.some((c) => c.name === "meta_post_id")) return;
+  sqlite.exec("ALTER TABLE post_index ADD COLUMN meta_post_id TEXT");
+}
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
@@ -103,6 +136,7 @@ export async function initDb(): Promise<ReturnType<typeof drizzle>> {
   const sqlite = new Database(dbPath());
   sqlite.pragma("journal_mode = WAL");
   sqlite.exec(SCHEMA_SQL);
+  ensureMetaPostIdColumn(sqlite);
   setIdentityDb(sqlite);
   _db = drizzle(sqlite);
   return _db;

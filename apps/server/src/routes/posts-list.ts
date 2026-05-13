@@ -10,9 +10,11 @@ import { Hono } from "hono";
 import {
   getIdentityDb,
   listPosts,
+  readComments,
   readPostContext,
   readPostMetadata,
   writePostContext,
+  type ScrapedComment,
 } from "@personae/persona";
 
 export const postsList = new Hono<{ Variables: { avatarName: string } }>();
@@ -152,6 +154,15 @@ postsList.put("/:post_id/context", async (c) => {
     );
   }
   return c.json({ ok: true });
+});
+
+postsList.get("/:post_id/comments", async (c) => {
+  const name = c.get("avatarName");
+  const postId = decodeURIComponent(c.req.param("post_id"));
+  const comments = await readComments(name, "instagram", postId);
+  // Server-side sort: most recent first.
+  comments.sort((a: ScrapedComment, b: ScrapedComment) => b.utime - a.utime);
+  return c.json(comments);
 });
 
 // Time-series stats for engagement charts (P6+). Returns the post_stats_history

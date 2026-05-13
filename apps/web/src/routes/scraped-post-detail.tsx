@@ -6,7 +6,8 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAppShell } from "../components/app-shell.js";
-import { api, type ScrapedPostMeta } from "../lib/api.js";
+import { api, type ScrapedCommentRow, type ScrapedPostMeta } from "../lib/api.js";
+import { cn } from "../lib/cn.js";
 
 export function ScrapedPostDetail(): ReactElement {
   const { selectedAvatar } = useAppShell();
@@ -14,6 +15,8 @@ export function ScrapedPostDetail(): ReactElement {
   const [meta, setMeta] = useState<ScrapedPostMeta | null>(null);
   const [context, setContext] = useState<string>("");
   const [contextDraft, setContextDraft] = useState<string>("");
+  const [comments, setComments] = useState<ScrapedCommentRow[]>([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -37,6 +40,30 @@ export function ScrapedPostDetail(): ReactElement {
       });
     return (): void => {
       cancelled = true;
+    };
+  }, [selectedAvatar, post_id]);
+
+  useEffect(() => {
+    if (selectedAvatar === null || post_id === undefined) return;
+    let cancelled = false;
+    const fetchOnce = (): void => {
+      api
+        .getScrapedPostComments(selectedAvatar, post_id)
+        .then((list) => {
+          if (cancelled) return;
+          setComments(list);
+          setCommentsLoaded(true);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setCommentsLoaded(true);
+        });
+    };
+    fetchOnce();
+    const id = setInterval(fetchOnce, 30_000);
+    return (): void => {
+      cancelled = true;
+      clearInterval(id);
     };
   }, [selectedAvatar, post_id]);
 
@@ -184,5 +211,48 @@ export function ScrapedPostDetail(): ReactElement {
         </div>
       </div>
     </div>
+  );
+}
+
+function CommentRow({ comment }: { comment: ScrapedCommentRow }): ReactElement {
+  const ts = new Date(comment.utime * 1000);
+  return (
+    <li className="px-4 py-3 flex gap-3">
+      {comment.commenter_avatar_url !== undefined ? (
+        <img
+          src={comment.commenter_avatar_url}
+          alt=""
+          className="w-8 h-8 rounded-full flex-shrink-0 bg-gray-200 object-cover"
+          referrerPolicy="no-referrer"
+        />
+      ) : (
+        <div className="w-8 h-8 rounded-full flex-shrink-0 bg-gradient-to-br from-gray-300 to-gray-400 flex items-center justify-center text-white text-xs font-medium">
+          {comment.commenter_handle.charAt(0).toUpperCase()}
+        </div>
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-gray-900">@{comment.commenter_handle}</span>
+          <span className="text-[11px] text-gray-400">{ts.toLocaleString()}</span>
+          {comment.status !== "pending" && (
+            <span
+              className={cn(
+                "text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded",
+                comment.status === "replied" && "bg-emerald-100 text-emerald-700",
+                comment.status === "dismissed" && "bg-gray-200 text-gray-700",
+                comment.status === "skipped" && "bg-amber-100 text-amber-700",
+                comment.status === "stale" && "bg-gray-100 text-gray-500",
+              )}
+            >
+              {comment.status}
+            </span>
+          )}
+        </div>
+        <div className="text-sm text-gray-800 whitespace-pre-wrap mt-0.5">{comment.text || "(empty)"}</div>
+        {comment.likes_count > 0 && (
+          <div className="text-[11px] text-gray-500 mt-0.5">❤️ {comment.likes_count}</div>
+        )}
+      </div>
+    </li>
   );
 }

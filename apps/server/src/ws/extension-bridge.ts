@@ -12,6 +12,7 @@ import {
   type InboxListSnapshotMsg,
   type ThreadMessagesMsg,
   type HomeSnapshotMsg,
+  type InstagramPostDetailSnapshotMsg,
   type InstagramPostsSnapshotMsg,
   type OutboundReplyMsg,
   type RefreshRequestMsg,
@@ -34,6 +35,7 @@ export interface ExtensionBridgeOpts {
   onInboxList?: (m: InboxListSnapshotMsg) => void;
   onThreadMessages?: (m: ThreadMessagesMsg) => void;
   onInstagramPosts?: (m: InstagramPostsSnapshotMsg) => void;
+  onInstagramPostDetail?: (m: InstagramPostDetailSnapshotMsg) => void;
 }
 
 const SERVER_VERSION = "0.0.0";
@@ -106,6 +108,9 @@ export class ExtensionBridge {
         return;
       case "instagram_posts_snapshot":
         this.opts.onInstagramPosts?.(msg);
+        return;
+      case "instagram_post_detail_snapshot":
+        this.opts.onInstagramPostDetail?.(msg);
         return;
       case "send_result":
         return;

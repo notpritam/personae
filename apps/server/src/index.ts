@@ -31,6 +31,7 @@ import { OutboundQueue } from "./ws/outbound-queue.js";
 import {
   appendMessage,
   appendThreadMessages,
+  computeCommentId,
   countMessages,
   createPerson,
   enqueueApproval,
@@ -39,6 +40,7 @@ import {
   hasPendingForHandle,
   readProfile,
   resolveIdentity,
+  upsertComments,
   upsertPost,
   upsertProfile,
   writeHomeSnapshot,
@@ -340,6 +342,149 @@ async function main(): Promise<void> {
                 caption: entry.caption.slice(0, 40),
               });
             }
+          }
+        })();
+      },
+      onInstagramPostDetail: (m) => {
+        // P2: a single post's full detail + comments. We upsert the post
+        // metadata (richer than the list-snapshot version — real caption,
+        // direct media URL, accurate likes/comments), then write the
+        // comments.jsonl + mirror into comment_index.
+        void (async () => {
+          const db = getIdentityDb();
+          const platform = "instagram";
+          try {
+            const { meta } = await upsertPost(paired, {
+              platform,
+              caption: m.caption,
+              likes_count: m.likes_count ?? 0,
+              comments_count: m.comments_count ?? 0,
+              posted_at_text: m.posted_at_text ?? "",
+              ...(m.posted_at_utime !== undefined ? { posted_at_utime: m.posted_at_utime } : {}),
+              ...(m.media_url !== undefined ? { media_url: m.media_url } : {}),
+              ...(m.media_type !== undefined ? { media_type: m.media_type } : {}),
+            });
+
+            if (db) {
+              db.prepare(
+                `UPDATE post_index SET
+                   meta_post_id   = ?,
+                   media_url      = COALESCE(?, media_url),
+                   media_type     = COALESCE(?, media_type),
+                   caption        = ?,
+                   likes_count    = ?,
+                   comments_count = ?,
+                   last_scraped_at= ?
+                 WHERE post_id = ?`,
+              ).run(
+                m.meta_post_id,
+                m.media_url ?? null,
+                m.media_type ?? null,
+                meta.caption,
+                meta.likes_count,
+                meta.comments_count,
+                meta.last_scraped_at,
+                meta.post_id,
+              );
+            }
+
+            // Resolve commenter handles → person_id when known (creating
+            // person records on first sight, mirroring the DM pipeline).
+            const enriched = await Promise.all(
+              m.comments.map(async (c) => {
+                let personId = await resolveIdentity(paired, platform, c.commenter_handle);
+                if (personId === null) {
+                  try {
+                    personId = await createPerson(paired, platform, c.commenter_handle);
+                  } catch (e) {
+                    warn("comments.createPerson_failed", {
+                      handle: c.commenter_handle,
+                      err: String(e instanceof Error ? e.message : e),
+                    });
+                  }
+                }
+                if (personId !== null) {
+                  try {
+                    await upsertProfile(paired, personId, {
+                      display_name: c.commenter_display,
+                      last_seen_ts: new Date(c.utime * 1000).toISOString(),
+                      ...(c.commenter_avatar_url !== undefined ? { avatar_url: c.commenter_avatar_url } : {}),
+                    });
+                  } catch {
+                    // non-fatal
+                  }
+                }
+                return {
+                  comment_id: computeCommentId({
+                    handle: c.commenter_handle,
+                    utime: c.utime,
+                    text: c.text,
+                  }),
+                  post_id: meta.post_id,
+                  commenter_handle: c.commenter_handle,
+                  commenter_display: c.commenter_display,
+                  ...(c.commenter_avatar_url !== undefined
+                    ? { commenter_avatar_url: c.commenter_avatar_url }
+                    : {}),
+                  person_id: personId,
+                  text: c.text,
+                  utime: c.utime,
+                  ts_relative: c.ts_relative,
+                  likes_count: c.likes_count,
+                };
+              }),
+            );
+
+            const result = await upsertComments(paired, platform, meta.post_id, enriched);
+
+            if (db) {
+              const insertStmt = db.prepare(
+                `INSERT INTO comment_index
+                   (comment_id, post_id, avatar_id, person_id, commenter_handle,
+                    utime, text_preview, likes_count, status,
+                    first_seen_at, last_seen_at)
+                 VALUES (@comment_id, @post_id, @avatar_id, @person_id, @commenter_handle,
+                   @utime, @text_preview, @likes_count, @status,
+                   @first_seen_at, @last_seen_at)
+                 ON CONFLICT(comment_id) DO UPDATE SET
+                   likes_count   = excluded.likes_count,
+                   last_seen_at  = excluded.last_seen_at,
+                   text_preview  = excluded.text_preview,
+                   person_id     = COALESCE(excluded.person_id, comment_index.person_id)`,
+              );
+              const txn = db.transaction((rows: typeof result.all) => {
+                for (const r of rows) {
+                  insertStmt.run({
+                    comment_id: r.comment_id,
+                    post_id: r.post_id,
+                    avatar_id: paired,
+                    person_id: r.person_id ?? null,
+                    commenter_handle: r.commenter_handle,
+                    utime: r.utime,
+                    text_preview: r.text.slice(0, 200),
+                    likes_count: r.likes_count,
+                    status: r.status,
+                    first_seen_at: r.first_seen_at,
+                    last_seen_at: r.last_seen_at,
+                  });
+                }
+              });
+              txn(result.all);
+            }
+
+            info("comments.scraped", {
+              post_id: meta.post_id,
+              meta_post_id: m.meta_post_id,
+              new: result.created.length,
+              updated: result.updated.length,
+              total: result.all.length,
+              exhaustive: m.exhaustive,
+            });
+          } catch (e) {
+            warn("comments.upsert_failed", {
+              meta_post_id: m.meta_post_id,
+              err: String(e instanceof Error ? e.message : e),
+            });
           }
         })();
       },

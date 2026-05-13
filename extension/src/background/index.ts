@@ -29,6 +29,7 @@ import type { ConnState } from "./ws-client.js";
 import type {
   HomeSnapshotMsg,
   InboxListSnapshotMsg,
+  InstagramPostDetailSnapshotMsg,
   InstagramPostsSnapshotMsg,
   OutboundReplyMsg,
   RefreshRequestMsg,
@@ -211,6 +212,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       });
     } else {
       log.warn("background: instagram_posts_snapshot dropped — no WS client");
+    }
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (msg?.kind === "instagram_post_detail_snapshot") {
+    if (client) {
+      const payload = (msg.payload ?? {}) as Record<string, unknown>;
+      // The payload from the content script is the ScrapedPostDetail shape;
+      // we attach the WS message type and let the schema validator on the
+      // server confirm it.
+      client.send({
+        type: "instagram_post_detail_snapshot",
+        scraped_at: new Date().toISOString(),
+        ...payload,
+      } as InstagramPostDetailSnapshotMsg);
+      log.info("background: forwarded instagram_post_detail_snapshot", {
+        meta_post_id: payload.meta_post_id ?? null,
+        comments: Array.isArray(payload.comments) ? (payload.comments as unknown[]).length : 0,
+      });
+    } else {
+      log.warn("background: instagram_post_detail_snapshot dropped — no WS client");
     }
     sendResponse({ ok: true });
     return true;

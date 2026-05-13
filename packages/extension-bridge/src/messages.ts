@@ -169,6 +169,39 @@ const InstagramPostsSnapshot = z.object({
   posts: z.array(InstagramPostListEntry),
 });
 
+const InstagramCommentEntry = z.object({
+  /** Instagram handle (e.g. "paulsilva1266") — what `@`-mentions point at. */
+  commenter_handle: z.string(),
+  /** Display name as rendered by BS. Often === handle on IG. */
+  commenter_display: z.string(),
+  commenter_avatar_url: z.string().optional(),
+  text: z.string(),
+  /** Unix seconds from <abbr class="livetimestamp" data-utime>. */
+  utime: z.number(),
+  ts_relative: z.string(),
+  likes_count: z.number().default(0),
+});
+
+const InstagramPostDetailSnapshot = z.object({
+  type: z.literal("instagram_post_detail_snapshot"),
+  scraped_at: z.string(),
+  /** Meta's stable id — captured from selected_item_id in the URL when the
+   *  monitor clicks into the post. Lets us re-open the post directly. */
+  meta_post_id: z.string(),
+  /** Caption from the post-detail view. May be longer than the row preview. */
+  caption: z.string(),
+  media_url: z.string().optional(),
+  media_type: z.enum(["reel", "photo", "carousel", "video", "unknown"]).optional(),
+  likes_count: z.number().optional(),
+  comments_count: z.number().optional(),
+  posted_at_text: z.string().optional(),
+  posted_at_utime: z.number().optional(),
+  comments: z.array(InstagramCommentEntry),
+  /** When true, the scraper expanded "View more comments" so this is the
+   *  full thread. When false, only the comments visible above the fold. */
+  exhaustive: z.boolean(),
+});
+
 export const WsMessageSchema = z.discriminatedUnion("type", [
   Hello,
   Welcome,
@@ -183,12 +216,15 @@ export const WsMessageSchema = z.discriminatedUnion("type", [
   HomeSnapshot,
   RefreshRequest,
   InstagramPostsSnapshot,
+  InstagramPostDetailSnapshot,
 ]);
 
 export type WsMessage = z.infer<typeof WsMessageSchema>;
 export type InboundDmMsg = z.infer<typeof InboundDM>;
 export type InstagramPostsSnapshotMsg = z.infer<typeof InstagramPostsSnapshot>;
 export type InstagramPostListEntryMsg = z.infer<typeof InstagramPostListEntry>;
+export type InstagramPostDetailSnapshotMsg = z.infer<typeof InstagramPostDetailSnapshot>;
+export type InstagramCommentEntryMsg = z.infer<typeof InstagramCommentEntry>;
 export type OutboundReplyMsg = z.infer<typeof OutboundReply>;
 export type SendResultMsg = z.infer<typeof SendResult>;
 export type InboxSnapshotMsg = z.infer<typeof InboxSnapshot>;

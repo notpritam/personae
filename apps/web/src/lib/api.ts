@@ -247,6 +247,22 @@ export interface PendingRule {
   rule_text: string;
 }
 
+export interface ScrapedCommentRow {
+  comment_id: string;
+  post_id: string;
+  commenter_handle: string;
+  commenter_display: string;
+  commenter_avatar_url?: string;
+  person_id?: string | null;
+  text: string;
+  utime: number;
+  ts_relative: string;
+  likes_count: number;
+  first_seen_at: string;
+  last_seen_at: string;
+  status: "pending" | "replied" | "dismissed" | "skipped" | "stale";
+}
+
 export interface ScrapedPostMeta {
   schema_version: 1;
   post_id: string;
@@ -674,6 +690,8 @@ export const api = {
     postId: string,
   ): Promise<Array<{ scraped_at: string; likes_count: number | null; comments_count: number | null }>> =>
     req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/stats`),
+  getScrapedPostComments: (name: string, postId: string): Promise<ScrapedCommentRow[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/comments`),
 
   // Posts (operator-authored drafts — separate concept from scraped posts)
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),
