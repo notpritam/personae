@@ -91,4 +91,7 @@ export {
   appendAvatarLearnedRule,
   readPendingRules,
   writePendingRules,
+  appendLearningEvent,
+  readLearningEvents,
+  type LearningEvent,
 } from "./learned.js";

@@ -23,15 +23,21 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   avatarDir,
+  defaultFanControls,
   identitiesOf,
   personBoundariesPath,
   personDislikesPath,
   personFactsPath,
   personLikesPath,
   personTimelinePath,
+  readFanControls,
+  readFanLearned,
   readNotes,
   readProfile,
+  writeFanControls,
+  writeFanLearned,
   writeNotes,
+  type FanControls,
   type FanProfile,
 } from "@personae/persona";
 import { asPersonId } from "@personae/types";
@@ -171,4 +177,42 @@ fans.get("/:person_id/context", async (c) => {
   const personId = asPersonId(decodeURIComponent(c.req.param("person_id")));
   const body = await readContext(name, personId);
   return c.json({ body });
+});
+
+fans.get("/:person_id/learned", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const body = await readFanLearned(name, personIdRaw);
+  return c.json({ body });
+});
+
+fans.put("/:person_id/learned", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const payload = (await c.req.json()) as { body?: unknown };
+  if (typeof payload.body !== "string") return c.json({ error: "body must be a string" }, 400);
+  await writeFanLearned(name, personIdRaw, payload.body);
+  return c.json({ ok: true });
+});
+
+fans.get("/:person_id/controls", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const controls = await readFanControls(name, personIdRaw);
+  return c.json(controls);
+});
+
+fans.put("/:person_id/controls", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const patch = (await c.req.json()) as Partial<FanControls>;
+  const next = await writeFanControls(name, personIdRaw, patch);
+  return c.json(next);
+});
+
+fans.post("/:person_id/controls/reset", async (c) => {
+  const name = c.get("avatarName");
+  const personIdRaw = decodeURIComponent(c.req.param("person_id"));
+  const next = await writeFanControls(name, personIdRaw, defaultFanControls());
+  return c.json(next);
 });

@@ -48,9 +48,9 @@ describe("generateReply", () => {
     const reply = await generateReply("maya", "instagram", "j", { exec: fakeExec });
     expect(reply).toBe("not much, you?");
     expect(seen[0]!.args).toEqual(["-p", "-"]);
-    expect(seen[0]!.input).toMatch(/# Persona/);
+    expect(seen[0]!.input).toMatch(/# Your persona/);
     expect(seen[0]!.input).toMatch(/Maya/);
-    expect(seen[0]!.input).toMatch(/# Voice rules/);
+    expect(seen[0]!.input).toMatch(/# Your voice rules/);
     expect(seen[0]!.input).toMatch(/Never use emojis/);
     expect(seen[0]!.input).toMatch(/them: what's up\?/);
     expect(seen[0]!.input).toMatch(/Output ONLY the reply text/);
@@ -65,8 +65,8 @@ describe("generateReply", () => {
       return { code: 0, stdout: "hey", stderr: "" };
     };
     await generateReply("ghost", "instagram", "j", { exec: fakeExec });
-    expect(seen[0]!.input).toMatch(/# Persona\n\(none\)/);
-    expect(seen[0]!.input).toMatch(/# Voice rules\n\(none\)/);
+    expect(seen[0]!.input).toMatch(/# Your persona\n\(none\)/);
+    expect(seen[0]!.input).toMatch(/# Your voice rules\n\(none\)/);
   });
 
   it("throws on non-zero exit", async () => {

@@ -1,43 +1,19 @@
 // apps/server/src/claude-replier.ts
-// Builds a Claude prompt from persona+voice+chat tail and spawns the local `claude` CLI to generate a reply.
+// Real-DM auto-reply path. Resolves the inbound (platform, handle) to a
+// person_id when one exists so the unified prompt builder can ground the
+// reply on the fan's facts/context/notes/learned/controls. Falls back to
+// avatar-only grounding when the fan isn't yet known to the system.
+//
+// The 5-candidate path lives in candidate-replier.ts and shares the same
+// prompt builder — so what you see in the playground == what the bot would
+// actually send. Keep this module thin; richness lives in reply-prompt.ts.
 
-import { readFile } from "node:fs/promises";
+import { resolveIdentity } from "@personae/persona";
 import type { Platform } from "@personae/types";
-import { personaPath, readChatTail, voicePath } from "@personae/persona";
 import { defaultExec, type ExecFn } from "./exec.js";
+import { buildReplyPrompt } from "./reply-prompt.js";
 
 export type { ExecFn };
-
-async function loadIfExists(path: string): Promise<string> {
-  try {
-    return await readFile(path, "utf8");
-  } catch {
-    return "";
-  }
-}
-
-async function buildPrompt(avatar: string, platform: Platform, handle: string): Promise<string> {
-  const [persona, voice, tail] = await Promise.all([
-    loadIfExists(personaPath(avatar)),
-    loadIfExists(voicePath(avatar)),
-    readChatTail(avatar, platform, handle, 20),
-  ]);
-  const transcript = tail.map((m) => `${m.dir === "in" ? "them" : "you"}: ${m.text}`).join("\n");
-  return [
-    "You are roleplaying as a character described below. Reply to the last incoming message.",
-    "",
-    "# Persona",
-    persona || "(none)",
-    "",
-    "# Voice rules",
-    voice || "(none)",
-    "",
-    "# Recent transcript",
-    transcript,
-    "",
-    "Output ONLY the reply text, nothing else. One or two short sentences max. No quotes, no preamble.",
-  ].join("\n");
-}
 
 export async function generateReply(
   avatar: string,
@@ -46,7 +22,14 @@ export async function generateReply(
   opts: { exec?: ExecFn } = {},
 ): Promise<string> {
   const exec = opts.exec ?? defaultExec;
-  const prompt = await buildPrompt(avatar, platform, handle);
+  const personId = await resolveIdentity(avatar, platform, handle);
+  const prompt = await buildReplyPrompt({
+    avatarName: avatar,
+    ...(personId !== null ? { personId } : {}),
+    platform,
+    handle,
+    tailLimit: 20,
+  });
   const { code, stdout, stderr } = await exec("claude", ["-p", "-"], prompt);
   if (code !== 0) throw new Error(`claude exit ${code}: ${stderr.trim()}`);
   const reply = stdout.trim();

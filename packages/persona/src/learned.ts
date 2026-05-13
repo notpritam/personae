@@ -7,9 +7,14 @@
 // land in avatars/<n>/pending_rules.md and get merged on approval.
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { avatarLearnedRulesPath, avatarPendingRulesPath, personLearnedPath } from "./workspace.js";
+import {
+  avatarLearnedRulesPath,
+  avatarLearningsLogPath,
+  avatarPendingRulesPath,
+  personLearnedPath,
+} from "./workspace.js";
 
 async function readMd(path: string): Promise<string> {
   if (!existsSync(path)) return "";
@@ -55,4 +60,53 @@ export async function readPendingRules(avatarName: string): Promise<string> {
 
 export async function writePendingRules(avatarName: string, body: string): Promise<void> {
   await writeMd(avatarPendingRulesPath(avatarName), body);
+}
+
+// Append-only audit log of every operator pick. Each line is one JSON object.
+// The rule-proposer reads recent entries; the dashboard /rules route shows
+// a recent-picks panel for context.
+export interface LearningEvent {
+  ts: string;
+  kind: "playground_pick" | "approvals_pick";
+  avatar: string;
+  person_id: string | null;
+  candidates: { lens: string; text: string }[];
+  picked_index: number;
+  remark: string;
+  /** The prompt that produced the picked candidate, for the rule proposer. */
+  picked_prompt?: string;
+  /** Session-level context the operator was looking at. */
+  fan_message?: string;
+}
+
+export async function appendLearningEvent(
+  avatarName: string,
+  event: Omit<LearningEvent, "ts" | "avatar">,
+): Promise<LearningEvent> {
+  const path = avatarLearningsLogPath(avatarName);
+  await mkdir(dirname(path), { recursive: true });
+  const enriched: LearningEvent = {
+    ts: new Date().toISOString(),
+    avatar: avatarName,
+    ...event,
+  };
+  await appendFile(path, JSON.stringify(enriched) + "\n", "utf8");
+  return enriched;
+}
+
+export async function readLearningEvents(avatarName: string, limit?: number): Promise<LearningEvent[]> {
+  const path = avatarLearningsLogPath(avatarName);
+  const raw = await readMd(path);
+  if (raw.length === 0) return [];
+  const lines = raw.split("\n").filter((l) => l.length > 0);
+  const slice = limit !== undefined ? lines.slice(-limit) : lines;
+  const out: LearningEvent[] = [];
+  for (const line of slice) {
+    try {
+      out.push(JSON.parse(line) as LearningEvent);
+    } catch {
+      // skip corrupt line
+    }
+  }
+  return out;
 }
