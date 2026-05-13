@@ -32,7 +32,9 @@ import {
   appendThreadMessages,
   countMessages,
   createPerson,
+  enqueueApproval,
   extensionSecretPath,
+  hasPendingForHandle,
   readProfile,
   resolveIdentity,
   upsertProfile,
@@ -210,6 +212,45 @@ async function main(): Promise<void> {
                   warn("context.refresh_failed", { person_id: personId, err: String(e) }),
                 ),
               ]);
+            }
+
+            // Reactive approval enqueue — when the scraped tail ends with a
+            // message FROM them (last.dir === "in") AND no pending approval
+            // already exists for this (platform, handle), generate 5
+            // candidates and stage them. Fire-and-forget; surface failures
+            // as warn-only so a slow claude call doesn't back-pressure the
+            // scrape loop.
+            const lastBubble = m.messages.at(-1);
+            const autoReply = cfg.extension?.auto_reply === true;
+            if (!autoReply && lastBubble?.dir === "in") {
+              void (async () => {
+                try {
+                  if (await hasPendingForHandle(paired, platform, m.thread_key)) return;
+                  const candidates = await generateCandidates({
+                    avatarName: paired,
+                    personId,
+                  });
+                  await enqueueApproval(paired, {
+                    platform,
+                    person_id: personId,
+                    sender_handle: m.thread_key,
+                    participant: m.participant_name,
+                    inbound_excerpt:
+                      lastBubble.text.length > 140 ? lastBubble.text.slice(0, 139) + "…" : lastBubble.text,
+                    candidates,
+                  });
+                  info("approvals.enqueued_from_scrape", {
+                    platform,
+                    handle: m.thread_key,
+                    person_id: personId,
+                  });
+                } catch (e) {
+                  warn("approvals.scrape_enqueue_failed", {
+                    handle: m.thread_key,
+                    err: String(e instanceof Error ? e.message : e),
+                  });
+                }
+              })();
             }
           } catch (err) {
             warn("fan.create_failed", {

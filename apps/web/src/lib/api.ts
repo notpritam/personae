@@ -588,6 +588,8 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/approvals/${encodeURIComponent(id)}/dismiss`, {
       method: "POST",
     }),
+  backfillApprovals: (name: string): Promise<{ scanned: number; eligible: number }> =>
+    req(`/avatars/${encodeURIComponent(name)}/approvals/backfill`, { method: "POST" }),
 
   // Posts
   listPosts: (name: string): Promise<PostDraft[]> => req(`/avatars/${encodeURIComponent(name)}/posts`),

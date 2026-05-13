@@ -151,6 +151,20 @@ export async function markApprovalPicked(
   return updated;
 }
 
+// Returns true if a row with status=pending already exists for the given
+// (platform, handle). Lets callers avoid double-enqueueing when reactive
+// triggers fire faster than the operator can pick.
+export async function hasPendingForHandle(
+  avatarName: string,
+  platform: string,
+  senderHandle: string,
+): Promise<boolean> {
+  const rows = await readAll(avatarName);
+  return rows.some(
+    (r) => r.status === "pending" && r.platform === platform && r.sender_handle === senderHandle,
+  );
+}
+
 export async function dismissApproval(avatarName: string, id: string): Promise<ApprovalRow | null> {
   const rows = await readAll(avatarName);
   const idx = rows.findIndex((r) => r.id === id);

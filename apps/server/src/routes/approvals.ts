@@ -8,17 +8,28 @@
 //      so the approvals path feeds the same training loop as playground
 
 import { Hono } from "hono";
+import { readdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import {
   appendLearningEvent,
   appendMessage,
+  avatarDir,
   dismissApproval,
+  enqueueApproval,
   getApproval,
+  hasPendingForHandle,
   listApprovals,
   markApprovalPicked,
+  readChatTail,
+  readProfile,
+  resolveIdentity,
   type ApprovalRow,
 } from "@personae/persona";
-import type { Platform } from "@personae/types";
+import { asPersonId, type Platform } from "@personae/types";
 import type { OutboundReplyMsg } from "@personae/extension-bridge";
+import { generateCandidates } from "../candidate-replier.js";
+import { info } from "../log.js";
 
 // The bridge only supports a subset of the wider Platform union (Instagram,
 // Facebook, WhatsApp). Outbound messages destined for the extension MUST be
@@ -119,6 +130,99 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
     );
 
     return c.json({ ok: true, row });
+  });
+
+  // Backfill: walks every platforms/<p>/<h>/chat.jsonl, finds threads where
+  // the last bubble is dir=in and there's no pending approval already, and
+  // enqueues 5-candidate approval rows for them. Returns immediately with
+  // {scanned, eligible}; generation runs in the background with a small
+  // concurrency cap (3 threads × 5 lenses = 15 claude processes max).
+  approvals.post("/backfill", async (c) => {
+    const name = c.get("avatarName");
+    const platformsRoot = join(avatarDir(name), "platforms");
+    if (!existsSync(platformsRoot)) {
+      return c.json({ scanned: 0, eligible: 0 });
+    }
+
+    interface Job {
+      platform: string;
+      handle: string;
+      personId: string;
+      participantName: string;
+      lastText: string;
+    }
+    const eligible: Job[] = [];
+    let scanned = 0;
+
+    const platforms = await readdir(platformsRoot, { withFileTypes: true });
+    for (const p of platforms) {
+      if (!p.isDirectory()) continue;
+      const platform = p.name;
+      const platformDir = join(platformsRoot, platform);
+      const handles = await readdir(platformDir, { withFileTypes: true });
+      for (const h of handles) {
+        if (!h.isDirectory()) continue;
+        const handle = h.name;
+        scanned++;
+        try {
+          const tail = await readChatTail(name, platform as Platform, handle, 1);
+          const last = tail.at(-1);
+          if (!last || last.dir !== "in") continue;
+          if (await hasPendingForHandle(name, platform, handle)) continue;
+          const personIdRaw = await resolveIdentity(name, platform as Platform, handle);
+          if (personIdRaw === null) continue;
+          const profile = await readProfile(name, asPersonId(personIdRaw));
+          eligible.push({
+            platform,
+            handle,
+            personId: personIdRaw,
+            participantName: profile?.display_name ?? handle,
+            lastText: last.text,
+          });
+        } catch {
+          // skip unreadable threads
+        }
+      }
+    }
+
+    info("approvals.backfill_start", { scanned, eligible: eligible.length });
+
+    // Kick off in background with a concurrency cap so we don't fork 50×5
+    // claude processes at once. The dashboard's 10s poll picks up rows as
+    // they land.
+    void (async () => {
+      const MAX_CONCURRENT = 3;
+      let i = 0;
+      const workers = Array.from({ length: MAX_CONCURRENT }, async () => {
+        while (i < eligible.length) {
+          const job = eligible[i++];
+          if (!job) return;
+          try {
+            const candidates = await generateCandidates({
+              avatarName: name,
+              personId: job.personId,
+            });
+            await enqueueApproval(name, {
+              platform: job.platform,
+              person_id: job.personId,
+              sender_handle: job.handle,
+              participant: job.participantName,
+              inbound_excerpt: job.lastText.length > 140 ? job.lastText.slice(0, 139) + "…" : job.lastText,
+              candidates,
+            });
+          } catch (e) {
+            info("approvals.backfill_job_failed", {
+              handle: job.handle,
+              err: String(e instanceof Error ? e.message : e),
+            });
+          }
+        }
+      });
+      await Promise.all(workers);
+      info("approvals.backfill_done", { eligible: eligible.length });
+    })();
+
+    return c.json({ scanned, eligible: eligible.length });
   });
 
   approvals.post("/:id/dismiss", async (c) => {

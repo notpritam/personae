@@ -69,6 +69,7 @@ export {
   enqueueApproval,
   listApprovals,
   getApproval,
+  hasPendingForHandle,
   markApprovalPicked,
   dismissApproval,
   type ApprovalRow,

@@ -45,6 +45,8 @@ export function Approvals(): ReactElement {
   const [rows, setRows] = useState<ApprovalRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [state, setState] = useState<Record<string, RowState>>({});
+  const [backfilling, setBackfilling] = useState(false);
+  const [backfillMsg, setBackfillMsg] = useState<string | null>(null);
 
   const reload = useCallback((): void => {
     if (selectedAvatar === null) return;
@@ -94,6 +96,25 @@ export function Approvals(): ReactElement {
     }
   };
 
+  const backfill = async (): Promise<void> => {
+    if (selectedAvatar === null || backfilling) return;
+    setBackfilling(true);
+    setBackfillMsg(null);
+    try {
+      const r = await api.backfillApprovals(selectedAvatar);
+      setBackfillMsg(
+        r.eligible === 0
+          ? `Scanned ${r.scanned} threads — nothing missing.`
+          : `Scanned ${r.scanned} threads, queued ${r.eligible} for candidate generation. Rows will appear as claude finishes (10s poll).`,
+      );
+      reload();
+    } catch (e) {
+      setBackfillMsg(`Backfill failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBackfilling(false);
+    }
+  };
+
   const dismiss = async (row: ApprovalRow): Promise<void> => {
     if (selectedAvatar === null) return;
     if (!confirm(`Dismiss this reply to ${row.participant}? It won't be sent.`)) return;
@@ -117,13 +138,28 @@ export function Approvals(): ReactElement {
               Pending replies to inbound DMs — pick one of 5 candidates to send.
             </p>
           </div>
-          <button
-            onClick={reload}
-            className="text-xs text-gray-600 px-3 py-1.5 border border-gray-300 rounded hover:bg-gray-50"
-          >
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => void backfill()}
+              disabled={backfilling}
+              className="text-xs text-gray-700 px-3 py-1.5 border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50"
+              title="Scan inbox for unanswered threads and stage 5 candidates for any missing from the queue"
+            >
+              {backfilling ? "Scanning…" : "Backfill from inbox"}
+            </button>
+            <button
+              onClick={reload}
+              className="text-xs text-gray-600 px-3 py-1.5 border border-gray-300 rounded hover:bg-gray-50"
+            >
+              Refresh
+            </button>
+          </div>
         </div>
+        {backfillMsg !== null && (
+          <div className="max-w-3xl mx-auto mt-3 text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded px-3 py-2">
+            {backfillMsg}
+          </div>
+        )}
       </header>
 
       <div className="max-w-3xl mx-auto px-8 py-6 space-y-3">
