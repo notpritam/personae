@@ -14,6 +14,7 @@ import {
   readContactDisplay,
   readContactHandle,
 } from "./selectors.js";
+import { log } from "../shared/logger.js";
 
 export interface ObserverOpts {
   onInbound: (m: InboundDmMsg) => void;
@@ -25,12 +26,13 @@ export interface ObserverOpts {
  * Returns a disconnect function that stops the observer.
  */
 export function startObserver(opts: ObserverOpts): () => void {
+  log.info("dom-observer: starting");
   const root = findConversationRoot();
   if (!root) return () => undefined;
 
   const channel = detectChannel(root);
   if (!channel) {
-    console.warn("[personae] unknown channel — observer not started");
+    log.warn("dom-observer: unknown channel — observer not started");
     return () => undefined;
   }
 
@@ -41,6 +43,8 @@ export function startObserver(opts: ObserverOpts): () => void {
   const handle = readContactHandle();
   if (!display || !handle) return () => undefined;
 
+  log.info("dom-observer: bound", { channel, display, handle });
+
   // Seed seenIds with existing backlog bubbles AND replay each visible inbound
   // bubble through onInbound. The crawler may have just clicked into a thread
   // whose unread message is already in the DOM at attach time; without replay
@@ -48,6 +52,7 @@ export function startObserver(opts: ObserverOpts): () => void {
   // so repeated passes across crawl cycles are safe.
   const seenIds = new Set<string>();
   const existingBubbles = findMessageBubbles(region);
+  let replayedInbound = 0;
   for (const bubble of existingBubbles) {
     const id = getMessageId(bubble);
     if (!id) continue;
@@ -58,6 +63,7 @@ export function startObserver(opts: ObserverOpts): () => void {
     if (!text && !bubble.querySelector("a")) continue;
     if (text.includes(opts.marker)) continue;
 
+    replayedInbound++;
     opts.onInbound({
       type: "inbound_dm",
       platform: channel,
@@ -70,6 +76,10 @@ export function startObserver(opts: ObserverOpts): () => void {
       message_id: id,
     });
   }
+  log.info("dom-observer: seeded backlog", {
+    bubbleCount: existingBubbles.length,
+    replayedInbound,
+  });
 
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
@@ -81,7 +91,10 @@ export function startObserver(opts: ObserverOpts): () => void {
           if (seenIds.has(id)) continue;
           seenIds.add(id);
 
-          if (isOutbound(bubble)) continue;
+          if (isOutbound(bubble)) {
+            log.info("dom-observer: skip outbound", { messageId: id });
+            continue;
+          }
 
           const text = extractMessageText(bubble);
           // Skip if empty AND no link descendants
@@ -89,6 +102,7 @@ export function startObserver(opts: ObserverOpts): () => void {
           // Loop prevention: skip if bot's own marker is present
           if (text.includes(opts.marker)) continue;
 
+          log.info("dom-observer: new inbound", { messageId: id, textLen: text.length });
           opts.onInbound({
             type: "inbound_dm",
             platform: channel,

@@ -2,6 +2,7 @@
 // Service-worker WebSocket client with exponential-backoff reconnect.
 
 import { signEnvelopeBrowser, verifyEnvelopeBrowser } from "../shared/hmac.js";
+import { log } from "../shared/logger.js";
 import type { WsMessage } from "@personae/extension-bridge";
 
 const URL = "ws://127.0.0.1:7878/ws/extension";
@@ -25,6 +26,7 @@ export class WsClient {
 
   setSecret(secret: string): void {
     this.secret = secret;
+    log.info("ws: secret rebound (length=" + secret.length + ")");
     // Repairing secret resets the auth_failed gate so reconnect resumes.
     if (this.state === "auth_failed") {
       this.setState("disconnected");
@@ -49,7 +51,11 @@ export class WsClient {
   }
 
   send(payload: WsMessage): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    if (this.ws?.readyState !== WebSocket.OPEN) {
+      log.warn("ws: send skipped — socket not open", { type: payload.type, state: this.state });
+      return;
+    }
+    log.info("ws: send", { type: payload.type });
     void signEnvelopeBrowser({ seq: ++this.seq, payload }, this.secret).then((env) => {
       this.ws?.send(JSON.stringify(env));
     });
@@ -57,14 +63,17 @@ export class WsClient {
 
   private setState(s: ConnState): void {
     this.state = s;
+    log.info("ws: state ->", { state: s });
     for (const l of this.stateListeners) l(s);
   }
 
   private connect(): void {
+    log.info("ws: connect attempt", { url: URL });
     this.setState("connecting");
     const ws = new WebSocket(URL);
     this.ws = ws;
     ws.onopen = () => {
+      log.info("ws: open");
       this.setState("connected");
       this.backoff = 500;
       this.send({ type: "hello", client_id: "extension", version: "0.0.1" });
@@ -79,24 +88,31 @@ export class WsClient {
           };
           const verified = await verifyEnvelopeBrowser(env, this.secret);
           if (!verified) {
+            log.warn("ws: auth_failed — close gate engaged");
             this.setState("auth_failed");
             ws.close();
             return;
           }
+          log.info("ws: recv", { type: verified.payload.type });
           for (const l of this.listeners) l(verified.payload);
         } catch {
           // ignore malformed frames
         }
       })();
     };
-    ws.onclose = () => {
+    ws.onclose = (evt) => {
       this.ws = null;
-      if (this.state === "auth_failed") return;
+      if (this.state === "auth_failed") {
+        log.info("ws: close (auth_failed — not reconnecting)", { code: evt.code });
+        return;
+      }
+      log.info("ws: close", { code: evt.code, reason: evt.reason, backoffMs: this.backoff });
       this.setState("disconnected");
       setTimeout(() => this.connect(), this.backoff);
       this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
     };
-    ws.onerror = () => {
+    ws.onerror = (evt) => {
+      log.warn("ws: error", { type: evt.type });
       /* close handler reconnects */
     };
   }

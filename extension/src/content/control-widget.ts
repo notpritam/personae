@@ -4,6 +4,7 @@
 // timestamp. Inline styles only to avoid clashes with Meta's CSS.
 
 import type { CrawlerControl } from "./auto-crawler.js";
+import { log } from "../shared/logger.js";
 
 const WIDGET_ID = "personae-crawler-widget";
 const DOT_ID = "personae-crawler-widget-dot";
@@ -63,7 +64,7 @@ export function mountControlWidget(control: CrawlerControl): void {
       const stored = got[COLLAPSED_STORAGE_KEY];
       if (typeof stored === "boolean") collapsed = stored;
     } catch (e) {
-      console.warn("[personae] widget: failed to read collapsed flag", e);
+      log.warn("widget: failed to read collapsed flag", e);
     }
     render();
   })();
@@ -96,7 +97,7 @@ async function persistCollapsed(value: boolean): Promise<void> {
   try {
     await chrome.storage.local.set({ [COLLAPSED_STORAGE_KEY]: value });
   } catch (e) {
-    console.warn("[personae] widget: failed to persist collapsed flag", e);
+    log.warn("widget: failed to persist collapsed flag", e);
   }
 }
 

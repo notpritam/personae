@@ -5,15 +5,23 @@ import { WsClient } from "./ws-client.js";
 import { ensureInboxTab, startInboxTabSupervisor, getTrackedTabId } from "./inbox-tab.js";
 import { spawnWorkerTab, isWorkerTab } from "./worker-tabs.js";
 import { getSecret } from "../shared/storage.js";
+import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
 import type { OutboundReplyMsg, WsMessage } from "@personae/extension-bridge";
+
+log.info("background: module loaded");
 
 let client: WsClient | null = null;
 let lastState: ConnState = "disconnected";
 
 async function boot(): Promise<void> {
+  log.info("background: boot start");
   const secret = await getSecret();
-  if (!secret) return;
+  if (!secret) {
+    log.warn("background: no secret — not paired yet");
+    return;
+  }
+  log.info("background: secret bound (length=" + secret.length + ")");
   client = new WsClient(secret);
   client.onState((s) => {
     lastState = s;
@@ -22,12 +30,21 @@ async function boot(): Promise<void> {
     if (msg.type === "outbound_reply") void forwardToContentScript(msg);
   });
   client.start();
+  log.info("background: ws client started");
   startInboxTabSupervisor();
+  log.info("background: inbox-tab supervisor started");
 }
 
 async function forwardToContentScript(msg: OutboundReplyMsg): Promise<void> {
   const tabs = await chrome.tabs.query({ url: "https://business.facebook.com/latest/inbox/*" });
-  if (tabs.length === 0 || !tabs[0]?.id) {
+  const targetTabId = tabs[0]?.id;
+  log.info("background: forward outbound_reply", {
+    tabId: targetTabId ?? null,
+    platform: msg.platform,
+    sender_handle: msg.sender_handle,
+  });
+  if (tabs.length === 0 || typeof targetTabId !== "number") {
+    log.warn("background: no Business Suite tab open for outbound_reply");
     client?.send({
       type: "send_result",
       platform: msg.platform,
@@ -38,10 +55,15 @@ async function forwardToContentScript(msg: OutboundReplyMsg): Promise<void> {
     return;
   }
   try {
-    const resp = (await chrome.tabs.sendMessage(tabs[0].id, {
+    const resp = (await chrome.tabs.sendMessage(targetTabId, {
       kind: "outbound_reply",
       payload: msg,
     })) as { ok?: boolean; error?: string } | undefined;
+    log.info("background: outbound_reply send result", {
+      tabId: targetTabId,
+      ok: resp?.ok === true,
+      error: resp?.error,
+    });
     client?.send({
       type: "send_result",
       platform: msg.platform,
@@ -50,6 +72,7 @@ async function forwardToContentScript(msg: OutboundReplyMsg): Promise<void> {
       error: resp?.ok === true ? undefined : resp?.error,
     });
   } catch (err) {
+    log.warn("background: outbound_reply send threw", { tabId: targetTabId, err: String(err) });
     client?.send({
       type: "send_result",
       platform: msg.platform,
@@ -61,6 +84,8 @@ async function forwardToContentScript(msg: OutboundReplyMsg): Promise<void> {
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  const kind = typeof msg?.kind === "string" ? msg.kind : "<unknown>";
+  log.info("background: runtime.onMessage", { kind, fromTabId: _sender.tab?.id ?? null });
   if (msg?.kind === "inbound_dm") {
     client?.send(msg.payload as WsMessage);
     sendResponse({ ok: true });
@@ -84,10 +109,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.kind === "rebind_secret") {
     void (async () => {
       const s = await getSecret();
-      if (s && client) client.setSecret(s);
-      else if (s) {
+      if (s && client) {
+        log.info("background: rebind_secret — updating existing client");
+        client.setSecret(s);
+      } else if (s) {
+        log.info("background: rebind_secret — creating new client");
         client = new WsClient(s);
         client.start();
+      } else {
+        log.warn("background: rebind_secret — no secret in storage");
       }
       sendResponse({ ok: true });
     })();
@@ -101,6 +131,7 @@ const REFRESH_ALARM = "personae-inbox-refresh";
 
 // Register listeners at top level so they survive SW termination.
 chrome.alarms.onAlarm.addListener((alarm) => {
+  log.info("background: alarm fired", { name: alarm.name });
   if (alarm.name === KEEPALIVE_ALARM) {
     void ensureConnected();
   } else if (alarm.name === REFRESH_ALARM) {
@@ -109,11 +140,13 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  log.info("background: runtime.onStartup");
   void scheduleAlarms();
   void boot();
 });
 
 chrome.runtime.onInstalled.addListener(() => {
+  log.info("background: runtime.onInstalled");
   void scheduleAlarms();
   void boot();
 });
@@ -122,16 +155,20 @@ async function scheduleAlarms(): Promise<void> {
   // 0.5 = 30s. MV3 floor for unpacked is 30s; production floor is 60s — fine either way.
   await chrome.alarms.create(KEEPALIVE_ALARM, { periodInMinutes: 0.5 });
   await chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: 5 });
+  log.info("background: alarms scheduled", { KEEPALIVE_ALARM, REFRESH_ALARM });
 }
 
 async function ensureConnected(): Promise<void> {
+  log.info("background: ensureConnected check", { hasClient: client !== null, state: lastState });
   // If client missing OR not connected, re-boot. boot() reads the latest
   // secret from storage and starts a fresh WsClient if needed.
   if (!client) {
+    log.info("background: ensureConnected — no client, booting");
     await boot();
     return;
   }
   if (lastState !== "connected" && lastState !== "connecting") {
+    log.info("background: ensureConnected — nudging client.start()");
     // Nudge the client to retry — start() is idempotent (it triggers connect()
     // which checks readyState).
     client.start();
@@ -140,15 +177,17 @@ async function ensureConnected(): Promise<void> {
 
 async function refreshInboxTab(): Promise<void> {
   const id = getTrackedTabId();
+  log.info("background: refreshInboxTab", { trackedTabId: id });
   if (id === null) {
     // No tab tracked yet — make sure one exists.
     await ensureInboxTab();
     return;
   }
   try {
+    log.info("background: reloading inbox tab", { tabId: id });
     await chrome.tabs.reload(id);
   } catch (err) {
-    console.warn("[personae] refresh-inbox: reload failed; re-ensuring tab", err);
+    log.warn("refresh-inbox: reload failed; re-ensuring tab", err);
     await ensureInboxTab();
   }
 }

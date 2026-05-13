@@ -3,6 +3,7 @@
 // while the extension is paired. Reopens if closed.
 
 import { isWorkerTab } from "./worker-tabs.js";
+import { log } from "../shared/logger.js";
 
 const INBOX_URL = "https://business.facebook.com/latest/inbox/instagram_direct";
 const URL_PATTERN = "https://business.facebook.com/latest/inbox/*";
@@ -20,7 +21,7 @@ export async function ensureInboxTab(): Promise<number | null> {
     const first: chrome.tabs.Tab | undefined = existing[0];
     if (first && typeof first.id === "number") {
       trackedTabId = first.id;
-      console.log("[personae] inbox-tab: tracking existing tab", trackedTabId);
+      log.info("inbox-tab: tracking existing tab", { tabId: trackedTabId, url: first.url });
       return trackedTabId;
     }
     const created = await chrome.tabs.create({
@@ -29,10 +30,10 @@ export async function ensureInboxTab(): Promise<number | null> {
       active: false,
     });
     trackedTabId = typeof created.id === "number" ? created.id : null;
-    console.log("[personae] inbox-tab: created tab", trackedTabId);
+    log.info("inbox-tab: created tab", { tabId: trackedTabId, url: INBOX_URL });
     return trackedTabId;
   } catch (err) {
-    console.warn("[personae] inbox-tab: ensure failed", err);
+    log.warn("inbox-tab: ensure failed", err);
     return null;
   }
 }
@@ -43,6 +44,7 @@ function scheduleReopen(): void {
     clearTimeout(reopenTimer);
     reopenTimer = null;
   }
+  log.info("inbox-tab: reopen scheduled in 5s");
   reopenTimer = setTimeout(() => {
     reopenTimer = null;
     void ensureInboxTab();
@@ -51,7 +53,7 @@ function scheduleReopen(): void {
 
 function handleRemoved(tabId: number): void {
   if (tabId !== trackedTabId) return;
-  console.log("[personae] inbox-tab: tracked tab closed, scheduling reopen");
+  log.info("inbox-tab: tracked tab closed, scheduling reopen", { tabId });
   trackedTabId = null;
   scheduleReopen();
 }
@@ -77,9 +79,9 @@ function handleUpdated(tabId: number, changeInfo: chrome.tabs.TabChangeInfo, tab
   const drifted =
     !url.hostname.endsWith("business.facebook.com") || !url.pathname.startsWith(INBOX_PATH_PREFIX);
   if (!drifted) return;
-  console.log("[personae] inbox-tab: drift detected, bouncing back", { url: changeInfo.url });
+  log.info("inbox-tab: drift detected, bouncing back", { tabId, url: changeInfo.url });
   void chrome.tabs.update(tabId, { url: INBOX_URL }).catch((e: unknown) => {
-    console.warn("[personae] inbox-tab: bounce failed", e);
+    log.warn("inbox-tab: bounce failed", e);
   });
   // Reference tab so eslint doesn't complain about unused params.
   void tab;
@@ -93,6 +95,7 @@ export function startInboxTabSupervisor(): void {
     chrome.runtime.onStartup.addListener(handleStartup);
     chrome.runtime.onInstalled.addListener(handleStartup);
     listenersInstalled = true;
+    log.info("inbox-tab: supervisor listeners installed");
   }
   void ensureInboxTab();
 }

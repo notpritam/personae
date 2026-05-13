@@ -1,11 +1,15 @@
 // extension/src/shared/storage.ts
 // Type-safe wrapper around chrome.storage.local for the small set of values we persist.
 
+import { log } from "./logger.js";
+
 const KEYS = { secret: "secret" } as const;
 
 export async function getSecret(): Promise<string | null> {
   const { [KEYS.secret]: s } = await chrome.storage.local.get(KEYS.secret);
-  return typeof s === "string" && s.length > 0 ? s : null;
+  const secret = typeof s === "string" && s.length > 0 ? s : null;
+  log.info("storage: secret " + (secret ? "found" : "missing"));
+  return secret;
 }
 
 export async function setSecret(secret: string): Promise<void> {

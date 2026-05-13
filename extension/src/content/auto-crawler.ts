@@ -3,6 +3,8 @@
 // DOM observer fire. Runs regardless of tab visibility — pause is manual via
 // the floating control widget.
 
+import { log } from "../shared/logger.js";
+
 const PASS_INTERVAL_MS = 30_000; // full sweep every 30s
 const PER_THREAD_DWELL_MS = 1500; // time per thread to let messages render
 const MAX_THREADS_PER_PASS = 8;
@@ -29,7 +31,7 @@ export function startCrawler(): CrawlerControl {
       const stored = got[ENABLED_STORAGE_KEY];
       if (typeof stored === "boolean") enabled = stored;
     } catch (e) {
-      console.warn("[personae] crawler: failed to read enabled flag", e);
+      log.warn("crawler: failed to read enabled flag", e);
     }
   })();
 
@@ -44,12 +46,12 @@ export function startCrawler(): CrawlerControl {
         try {
           passStartListener();
         } catch (e) {
-          console.warn("[personae] crawler: passStartListener threw", e);
+          log.warn("crawler: passStartListener threw", e);
         }
       }
       await runPass(() => stopped || !enabled);
     } catch (e) {
-      console.warn("[personae] crawler pass failed", e);
+      log.warn("crawler pass failed", e);
     }
     if (!stopped) timer = setTimeout(() => void tick(), PASS_INTERVAL_MS);
   };
@@ -68,7 +70,7 @@ export function startCrawler(): CrawlerControl {
         try {
           await chrome.storage.local.set({ [ENABLED_STORAGE_KEY]: on });
         } catch (e) {
-          console.warn("[personae] crawler: failed to persist enabled flag", e);
+          log.warn("crawler: failed to persist enabled flag", e);
         }
       })();
     },
@@ -138,7 +140,7 @@ async function runPass(shouldAbort: () => boolean): Promise<void> {
     try {
       target.click();
     } catch (e) {
-      console.warn("[personae] crawler click failed", e);
+      log.warn("crawler click failed", e);
       continue;
     }
     await sleep(PER_THREAD_DWELL_MS);

@@ -3,6 +3,8 @@
 // thread row appears or its snippet changes — distinct from the in-conversation
 // dom-observer that watches a single open thread's bubbles.
 
+import { log } from "../shared/logger.js";
+
 export interface ThreadActivity {
   thread_url: string;
   thread_id: string;
@@ -15,13 +17,19 @@ export interface ThreadListObserverOpts {
 }
 
 export function startThreadListObserver(opts: ThreadListObserverOpts): () => void {
+  log.info("thread-list: observer started");
   const lastSnippetByThreadId = new Map<string, string>();
   let rafToken: number | null = null;
+  let seeded = false;
 
   const scan = (): void => {
     const rows = document.querySelectorAll<HTMLElement>(
       '[data-surface*="bizweb_inbox:thread_list/thread_row"]',
     );
+    if (!seeded) {
+      log.info("thread-list: seeded", { rowCount: rows.length });
+      seeded = true;
+    }
     for (const row of rows) {
       // Skip nested surface-wrapper spans that share the same row context.
       // We want the topmost row matching the surface — the outermost wrapper.
@@ -58,6 +66,7 @@ export function startThreadListObserver(opts: ThreadListObserverOpts): () => voi
         continue;
       }
 
+      log.info("thread-list: new activity", { threadId, sender_name: senderName, snippet });
       opts.onActivity({
         thread_url: anchor.href,
         thread_id: threadId,
