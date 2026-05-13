@@ -1,7 +1,7 @@
 // extension/src/background/services/tab-validator.ts
 // Periodic validator that pings each open worker tab to confirm its content
 // script reports the same participant_name we claimed it for. Mismatches and
-// non-responsive tabs are closed; thread-tab-manager.onRemoved cleans up the
+// non-responsive tabs are closed; worker-tabs.onRemoved cleans up the
 // map, and the next inbox_list_snapshot respawns the sender.
 
 import { log } from "../../shared/logger.js";

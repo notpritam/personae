@@ -1,4 +1,4 @@
-// extension/src/background/thread-tab-manager.ts
+// extension/src/background/services/worker-tabs.ts
 // Manages one background "worker" tab per inbox sender, capped at MAX_WORKER_TABS
 // with LRU eviction. Each worker tab navigates to /latest/inbox/all/ with a
 // "#personae-claim=<sender>" fragment so the content script knows which thread
@@ -7,7 +7,7 @@
 // drop it from our maps and only respawn if a later inbox_list_snapshot
 // mentions the same sender again.
 
-import { log } from "../shared/logger.js";
+import { log } from "../../shared/logger.js";
 
 const MAX_WORKER_TABS = 10;
 const IDLE_CLOSE_MS = 5 * 60 * 1000; // 5 min
@@ -47,7 +47,7 @@ function evictLruIfNeeded(): void {
       if (oldest === null || rec.lastActivityAt < oldest.lastActivityAt) oldest = rec;
     }
     if (oldest === null) return;
-    log.info("thread-tab-manager: LRU evicting", { sender_name: oldest.sender_name, tabId: oldest.tabId });
+    log.info("worker-tabs: LRU evicting", { sender_name: oldest.sender_name, tabId: oldest.tabId });
     void chrome.tabs.remove(oldest.tabId).catch(() => {});
     bySender.delete(oldest.sender_name);
     byTabId.delete(oldest.tabId);
@@ -63,7 +63,7 @@ async function spawnWorkerTab(sender_name: string): Promise<void> {
   try {
     const tab = await chrome.tabs.create({ url: workerUrl(sender_name), active: false });
     if (tab.id === undefined) {
-      log.warn("thread-tab-manager: spawn returned no tab id", { sender_name });
+      log.warn("worker-tabs: spawn returned no tab id", { sender_name });
       return;
     }
     const rec: WorkerRecord = {
@@ -73,9 +73,9 @@ async function spawnWorkerTab(sender_name: string): Promise<void> {
     };
     bySender.set(sender_name, rec);
     byTabId.set(tab.id, rec);
-    log.info("thread-tab-manager: spawned worker tab", { sender_name, tabId: tab.id });
+    log.info("worker-tabs: spawned worker tab", { sender_name, tabId: tab.id });
   } catch (err) {
-    log.warn("thread-tab-manager: spawn failed", { sender_name, err: String(err) });
+    log.warn("worker-tabs: spawn failed", { sender_name, err: String(err) });
   }
 }
 
@@ -94,7 +94,7 @@ export async function maybeCloseIdle(): Promise<void> {
     if (now - rec.lastActivityAt > IDLE_CLOSE_MS) toClose.push(rec);
   }
   for (const rec of toClose) {
-    log.info("thread-tab-manager: idle-close", {
+    log.info("worker-tabs: idle-close", {
       sender_name: rec.sender_name,
       tabId: rec.tabId,
       idleMs: now - rec.lastActivityAt,
@@ -112,7 +112,7 @@ export async function maybeCloseIdle(): Promise<void> {
 chrome.tabs.onRemoved.addListener((tabId) => {
   const rec = byTabId.get(tabId);
   if (!rec) return;
-  log.info("thread-tab-manager: tab removed externally", {
+  log.info("worker-tabs: tab removed externally", {
     sender_name: rec.sender_name,
     tabId: rec.tabId,
   });
@@ -122,7 +122,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 export function startIdleAlarm(): void {
   void chrome.alarms.create(THREAD_TAB_IDLE_ALARM, { periodInMinutes: IDLE_CHECK_INTERVAL_MIN });
-  log.info("thread-tab-manager: idle alarm scheduled", { periodInMinutes: IDLE_CHECK_INTERVAL_MIN });
+  log.info("worker-tabs: idle alarm scheduled", { periodInMinutes: IDLE_CHECK_INTERVAL_MIN });
 }
 
 export function listWorkerTabs(): Array<{ tabId: number; sender_name: string }> {

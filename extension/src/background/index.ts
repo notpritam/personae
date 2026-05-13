@@ -5,7 +5,7 @@
 // logic was stripped — minimal scaffold awaiting rebuild.
 
 import { WsClient } from "./ws-client.js";
-import { openBusinessSuiteTabs } from "./tab-supervisor.js";
+import { openBusinessSuiteTabs } from "./services/tab-supervisor.js";
 import {
   ensureWorkerTabs,
   getSenderForTab,
@@ -16,7 +16,7 @@ import {
   THREAD_TAB_IDLE_ALARM,
   listWorkerTabs,
   closeWorkerTab,
-} from "./thread-tab-manager.js";
+} from "./services/worker-tabs.js";
 import { startTabValidator, TAB_VALIDATOR_ALARM, runValidationPass } from "./services/tab-validator.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";

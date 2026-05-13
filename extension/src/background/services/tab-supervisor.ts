@@ -1,10 +1,10 @@
-// extension/src/background/tab-supervisor.ts
+// extension/src/background/services/tab-supervisor.ts
 // Opens the two Business Suite tabs ONCE after the WS connects. Tabs are not
 // pinned, are opened active:false (background), and are NOT auto-reopened if
 // the user closes them. Only a fresh browser startup or extension reload
 // triggers them again.
 
-import { log } from "../shared/logger.js";
+import { log } from "../../shared/logger.js";
 
 const HOME_URL =
   "https://business.facebook.com/latest/home?nav_ref=bm_home_redirect&business_id=2345105089329389&asset_id=1073328389201381";
