@@ -5,11 +5,22 @@
 
 ## Contents
 
-- `avatar-card.tsx` — clickable card showing one avatar
-- `chat-panel.tsx` — interactive Claude chat panel used in the avatar wizard's Backstory step. Iterates on a structured backstory draft via `POST /generate/backstory-chat`; "Use this draft" applies the latest draft to wizard form fields.
-- `tabs.tsx` — controlled tab nav primitive. `<Tabs items value onChange>` renders an underlined nav row.
-- `timeline-section.tsx` — self-contained CRUD list of life events for one avatar. Fetches via `api.listEvents` on mount; inline add/edit forms; refetches after every mutation.
-- `memory-section.tsx` — self-contained CRUD list of character-memory entries grouped by canonical category (8 categories, collapsible). Fetches via `api.listMemory`; inline add/edit forms with category select; refetches after every mutation.
-- `image-library.tsx` — self-contained image-asset grid + multipart uploader. Fetches via `api.listAssets`; thumbnails via `api.assetBytesUrl`; enforces 5 MB cap with inline error.
-- `state-panel.tsx` — self-contained editor for an avatar's daily state (mood / activity / location). Fetches via `api.getState`; sends only changed fields to `api.updateState` (empty string clears via `null`); optional checkbox appends a "State change:" event to the timeline after a successful save.
-- `post-composer.tsx` — self-contained list + editor for an avatar's post drafts. Fetches `api.listPosts` and `api.listAssets` on mount; new-draft form picks an image from the asset library; inline edit/delete on each existing draft; status radio limited to `draft`/`queued`.
+- `app-shell.tsx` — Authenticated layout shell. Loads the avatar list once, owns global selected-persona state, renders the `Sidebar` plus the routed `<Outlet />`. Child routes consume context via `useAppShell()`.
+- `sidebar.tsx` — Fixed-width left rail with `PersonaSwitcher`, live nav, disabled stubs, and a pinned Settings link. Polls the per-avatar approvals queue for the badge count.
+- `persona-switcher.tsx` — Avatar dropdown anchored in the sidebar header; "+ Create new persona" footer routes to the wizard.
+- `sidebar-nav-item.tsx` — Single sidebar row: `NavLink` with active styling, optional trailing badge, or disabled "Coming soon" tooltip variant.
+- `coming-soon.tsx` — Generic placeholder for routes whose feature ships in a later phase (Notifications, Insights, etc.).
+- `platform-badge.tsx` — Tiny color-coded pill for one social platform, used in lists / filters.
+- `platform-filter.tsx` — Multi-select platform toggle row built on `PlatformBadge`.
+- `connection-card.tsx` — Single platform tile on the Connections page; shows connector state and a Meta-only "Pair extension" CTA.
+- `home-header-card.tsx` — Persona header card for Home: avatar bubble, @name, tagline, timezone / locale, connector-summary chip.
+- `quick-actions-row.tsx` — Row of four primary actions on Home; only "Create Post" is live for Phase 7, the rest are disabled with a tooltip.
+- `todo-section.tsx` — Cross-platform to-do list for Home: pending approvals + unread DM counts per live connector.
+- `recent-activity-feed.tsx` — Cross-platform Home feed: merges DM threads from every live connector, sorts by last activity, renders the top 5 rows.
+- `approval-card.tsx` — Single HIL approval row. Shows the AI-proposed reply or scheduled post, allows inline edits, POSTs the decision and calls `onResolved` on success.
+- `chat-panel.tsx` — Interactive Claude chat panel used in the avatar wizard's Backstory step. Iterates on a structured backstory draft via `POST /generate/backstory-chat`; "Use this draft" applies the latest draft to wizard form fields.
+- `timeline-section.tsx` — Self-contained CRUD list of life events for one avatar. Fetches via `api.listEvents` on mount; inline add/edit forms; refetches after every mutation.
+- `memory-section.tsx` — Self-contained CRUD list of character-memory entries grouped by canonical category (8 categories, collapsible). Fetches via `api.listMemory`; inline add/edit forms with category select; refetches after every mutation.
+- `image-library.tsx` — Self-contained image-asset grid + multipart uploader. Fetches via `api.listAssets`; thumbnails via `api.assetBytesUrl`; enforces 5 MB cap with inline error.
+- `state-panel.tsx` — Self-contained editor for an avatar's daily state (mood / activity / location). Fetches via `api.getState`; sends only changed fields to `api.updateState` (empty string clears via `null`); optional checkbox appends a "State change:" event to the timeline after a successful save.
+- `post-composer.tsx` — Self-contained list + editor for an avatar's post drafts. Fetches `api.listPosts` and `api.listAssets` on mount; new-draft form picks an image from the asset library; inline edit/delete on each existing draft; status radio limited to `draft`/`queued`.
