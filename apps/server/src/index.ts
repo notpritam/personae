@@ -24,6 +24,7 @@ import { ExtensionBridge } from "./ws/extension-bridge.js";
 import { OutboundQueue } from "./ws/outbound-queue.js";
 import { extensionSecretPath } from "@personae/persona";
 import { processInboundDM } from "./ig-handler.js";
+import { generateReply } from "./claude-replier.js";
 import { warn } from "./log.js";
 
 async function main(): Promise<void> {
@@ -43,13 +44,21 @@ async function main(): Promise<void> {
 
   if (paired && existsSync(extensionSecretPath())) {
     const secret = (await readFile(extensionSecretPath(), "utf8")).trim();
+    const autoReply = cfg.extension?.auto_reply === true;
     bridge = new ExtensionBridge({
       secret,
       pairedAvatar: paired,
       queue: outboundQueue,
       onInbound: (m) => {
-        void processInboundDM(paired, m).catch((err) =>
-          warn("ig.handler.failed", { mid: m.sender_handle, platform: m.platform, err: String(err) }),
+        void processInboundDM(paired, m, {
+          autoReply,
+          replier: generateReply,
+          pushOutbound: (out) => {
+            if (bridge) bridge.pushOutbound(out);
+            else outboundQueue.enqueue(paired, out);
+          },
+        }).catch((err) =>
+          warn("ig.handler.failed", { handle: m.sender_handle, platform: m.platform, err: String(err) }),
         );
       },
     });

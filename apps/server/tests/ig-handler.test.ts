@@ -2,6 +2,7 @@
 // processInboundDM: resolves identity, appends inbound message to per-platform chat.jsonl.
 
 import { describe, it, expect, beforeEach } from "vitest";
+import { vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -102,5 +103,135 @@ describe("processInboundDM", () => {
     });
     const tail = await readChatTail("maya", "whatsapp", "+12345550100", 10);
     expect(tail.map((m) => m.text)).toEqual(["yo"]);
+  });
+});
+
+describe("processInboundDM with auto-reply", () => {
+  it("calls replier and pushes outbound + appends dir:out when autoReply=true", async () => {
+    const pushed: unknown[] = [];
+    const replier = vi.fn(async () => "hi there");
+    await processInboundDM(
+      "maya",
+      {
+        type: "inbound_dm",
+        platform: "instagram",
+        thread_url: "https://thread/1",
+        sender_handle: "j",
+        sender_display: "J",
+        text: "yo",
+        marker_present: false,
+        occurred_at_ms: 1,
+      },
+      {
+        autoReply: true,
+        replier,
+        pushOutbound: (m) => pushed.push(m),
+      },
+    );
+    expect(replier).toHaveBeenCalledWith("maya", "instagram", "j");
+    expect(pushed).toHaveLength(1);
+    const outbound = pushed[0] as { text: string; marker: string; thread_url: string; platform: string };
+    expect(outbound.text).toBe("hi there");
+    expect(outbound.marker).toBe("​");
+    expect(outbound.thread_url).toBe("https://thread/1");
+    expect(outbound.platform).toBe("instagram");
+
+    const { readChatTail } = await import("@personae/persona");
+    const tail = await readChatTail("maya", "instagram", "j", 10);
+    expect(tail.map((m) => m.text)).toEqual(["yo", "hi there"]);
+    expect(tail[0]!.dir).toBe("in");
+    expect(tail[1]!.dir).toBe("out");
+  });
+
+  it("does NOT call replier when autoReply=false", async () => {
+    const replier = vi.fn(async () => "x");
+    const pushed: unknown[] = [];
+    await processInboundDM(
+      "maya",
+      {
+        type: "inbound_dm",
+        platform: "instagram",
+        thread_url: "u",
+        sender_handle: "j",
+        sender_display: "J",
+        text: "yo",
+        marker_present: false,
+        occurred_at_ms: 1,
+      },
+      {
+        autoReply: false,
+        replier,
+        pushOutbound: (m) => pushed.push(m),
+      },
+    );
+    expect(replier).not.toHaveBeenCalled();
+    expect(pushed).toEqual([]);
+  });
+
+  it("does NOT call replier when replier or pushOutbound is missing", async () => {
+    const pushed: unknown[] = [];
+    await processInboundDM(
+      "maya",
+      {
+        type: "inbound_dm",
+        platform: "instagram",
+        thread_url: "u",
+        sender_handle: "j",
+        sender_display: "J",
+        text: "yo",
+        marker_present: false,
+        occurred_at_ms: 1,
+      },
+      { autoReply: true, pushOutbound: (m) => pushed.push(m) }, // no replier
+    );
+    expect(pushed).toEqual([]);
+  });
+
+  it("propagates replier errors to caller", async () => {
+    const replier = vi.fn(async () => {
+      throw new Error("claude exit 1");
+    });
+    await expect(
+      processInboundDM(
+        "maya",
+        {
+          type: "inbound_dm",
+          platform: "instagram",
+          thread_url: "u",
+          sender_handle: "j",
+          sender_display: "J",
+          text: "yo",
+          marker_present: false,
+          occurred_at_ms: 1,
+        },
+        { autoReply: true, replier, pushOutbound: () => {} },
+      ),
+    ).rejects.toThrow(/claude exit 1/);
+
+    // Inbound was still persisted before the error
+    const { readChatTail } = await import("@personae/persona");
+    const tail = await readChatTail("maya", "instagram", "j", 10);
+    expect(tail.map((m) => m.text)).toEqual(["yo"]);
+  });
+
+  it("works for facebook platform end-to-end", async () => {
+    const pushed: unknown[] = [];
+    const replier = vi.fn(async () => "fb reply");
+    await processInboundDM(
+      "maya",
+      {
+        type: "inbound_dm",
+        platform: "facebook",
+        thread_url: "u",
+        sender_handle: "j",
+        sender_display: "J",
+        text: "yo",
+        marker_present: false,
+        occurred_at_ms: 1,
+      },
+      { autoReply: true, replier, pushOutbound: (m) => pushed.push(m) },
+    );
+    expect(replier).toHaveBeenCalledWith("maya", "facebook", "j");
+    expect((pushed[0] as { platform: string }).platform).toBe("facebook");
   });
 });
