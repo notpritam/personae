@@ -112,6 +112,26 @@ export function personValidatorLogPath(avatarName: string, personId: string): st
   return join(personDir(avatarName, personId), "validator_log.jsonl");
 }
 
+export function personLearnedPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "learned.md");
+}
+
+export function personControlsPath(avatarName: string, personId: string): string {
+  return join(personDir(avatarName, personId), "controls.json");
+}
+
+export function avatarLearnedRulesPath(avatarName: string): string {
+  return join(avatarDir(avatarName), "learned_rules.md");
+}
+
+export function avatarPendingRulesPath(avatarName: string): string {
+  return join(avatarDir(avatarName), "pending_rules.md");
+}
+
+export function avatarLearningsLogPath(avatarName: string): string {
+  return join(avatarDir(avatarName), "events", "learnings.jsonl");
+}
+
 export function platformsDir(avatarName: string): string {
   return join(avatarDir(avatarName), "platforms");
 }

@@ -65,3 +65,30 @@ export {
   type PersonRecord,
 } from "./people.js";
 export { parseFacts, renderFacts, FACT_BANLIST } from "./facts.js";
+export {
+  readFanControls,
+  writeFanControls,
+  defaultFanControls,
+  renderFanControlsForPrompt,
+  TONE_PRESETS,
+  LENGTH_PREFS,
+  REPLY_LATENCIES,
+  ENERGY_MATCH_MODES,
+  CONVERSATION_GOALS,
+  type FanControls,
+  type TonePreset,
+  type LengthPref,
+  type ReplyLatency,
+  type EnergyMatch,
+  type ConversationGoal,
+} from "./controls.js";
+export {
+  readFanLearned,
+  writeFanLearned,
+  appendFanLearned,
+  readAvatarLearnedRules,
+  writeAvatarLearnedRules,
+  appendAvatarLearnedRule,
+  readPendingRules,
+  writePendingRules,
+} from "./learned.js";
