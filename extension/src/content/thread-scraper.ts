@@ -249,6 +249,21 @@ export function startThreadScraper(widget?: StatusWidget): () => void {
           log.info("thread-scraper: header not yet ready");
           return;
         }
+        // Cross-thread guard: if the open conversation's participant_name
+        // doesn't match the sender_name this worker tab was claimed for,
+        // BS is still showing a different thread (e.g. click hasn't landed,
+        // or the user navigated). Skip — DO NOT push messages under the
+        // wrong thread_key.
+        const openParticipant = header.participant_name.trim();
+        if (openParticipant.toLowerCase() !== sender_name.trim().toLowerCase()) {
+          log.warn("thread-scraper: open thread doesn't match claim — skipping pass", {
+            claimed: sender_name,
+            open: openParticipant,
+          });
+          widget?.recordError(`open=${openParticipant} ≠ claim=${sender_name}`);
+          return;
+        }
+
         const region = document.querySelector<HTMLElement>('[role="region"][aria-label*="Message list"]');
         if (!region) {
           log.info("thread-scraper: message list region not yet ready");
