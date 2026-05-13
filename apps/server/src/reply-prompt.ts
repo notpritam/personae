@@ -88,6 +88,16 @@ export interface BuildReplyPromptOpts {
   /** Optional lens instruction injected into a dedicated section so the
    * 5-candidate generator can steer claude towards distinct styles. */
   lens?: { name: string; instructions: string };
+  /** When set, the reply target is a comment on this post. The prompt then
+   *  carries the post's caption + operator-context.md so claude grounds
+   *  the reply on what the post itself is about. */
+  postContext?: {
+    caption: string;
+    context_md: string;
+    media_type: string;
+    likes_count: number;
+    posted_at_text: string;
+  };
 }
 
 export async function buildReplyPrompt(opts: BuildReplyPromptOpts): Promise<string> {
@@ -203,6 +213,23 @@ export async function buildReplyPrompt(opts: BuildReplyPromptOpts): Promise<stri
       ? [`# Style lens for this candidate: ${opts.lens.name}`, opts.lens.instructions, ""].join("\n")
       : "";
 
+  const postBlock =
+    opts.postContext !== undefined
+      ? [
+          "# The post being commented on",
+          `Caption: ${opts.postContext.caption || "(no caption)"}`,
+          `Media: ${opts.postContext.media_type} · ${opts.postContext.likes_count} likes · posted ${opts.postContext.posted_at_text || "—"}`,
+          "",
+          "# Operator's context for THIS post",
+          opts.postContext.context_md.trim() ||
+            "(no operator context written yet — fall back to general voice rules)",
+          "",
+          "# Reply target",
+          "The 'current conversation' below is the COMMENT you are replying to. Comments are short, public, often emoji-heavy. Keep replies short and human. NEVER restate the comment back at them. Match the energy.",
+          "",
+        ].join("\n")
+      : "";
+
   return [
     `You are roleplaying as the character described below. Reply to the last message from ${displayName}.`,
     "",
@@ -216,6 +243,7 @@ export async function buildReplyPrompt(opts: BuildReplyPromptOpts): Promise<stri
     avatarLearned.trim() || "(none yet)",
     "",
     fanBlock,
+    postBlock,
     "# How to sound human, not like an AI (load-bearing — every reply must obey these)",
     humanResearch.trim() || "(research file not found)",
     "",

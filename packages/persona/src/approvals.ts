@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { atomicWrite } from "./atomic-write.js";
 import { avatarDir } from "./workspace.js";
 
-export type ApprovalKind = "dm_reply";
+export type ApprovalKind = "dm_reply" | "comment_reply";
 export type ApprovalStatus = "pending" | "sent" | "dismissed";
 
 export interface ApprovalCandidate {
@@ -44,6 +44,10 @@ export interface ApprovalRow {
   participant: string;
   inbound_excerpt: string;
   thread_url?: string;
+  /** Only set for kind=comment_reply. References the post and the comment
+   *  being replied to so the UI can hang per-comment state off this row. */
+  post_id?: string;
+  comment_id?: string;
   created_at: string;
   candidates: ApprovalCandidate[];
   status: ApprovalStatus;
@@ -93,18 +97,23 @@ export interface EnqueueApprovalInput {
   inbound_excerpt: string;
   thread_url?: string;
   candidates: ApprovalCandidate[];
+  kind?: ApprovalKind; // defaults to "dm_reply" for backwards compat
+  post_id?: string;
+  comment_id?: string;
 }
 
 export async function enqueueApproval(avatarName: string, input: EnqueueApprovalInput): Promise<ApprovalRow> {
   const row: ApprovalRow = {
     id: rowId(),
-    kind: "dm_reply",
+    kind: input.kind ?? "dm_reply",
     platform: input.platform,
     person_id: input.person_id,
     sender_handle: input.sender_handle,
     participant: input.participant,
     inbound_excerpt: input.inbound_excerpt,
     ...(input.thread_url !== undefined ? { thread_url: input.thread_url } : {}),
+    ...(input.post_id !== undefined ? { post_id: input.post_id } : {}),
+    ...(input.comment_id !== undefined ? { comment_id: input.comment_id } : {}),
     created_at: new Date().toISOString(),
     candidates: input.candidates,
     status: "pending",

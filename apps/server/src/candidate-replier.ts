@@ -108,6 +108,16 @@ export interface GenerateCandidatesOpts {
   avatarName: string;
   personId?: string;
   session?: SessionTurn[];
+  /** When generating a reply to a comment, the prompt-builder gets a
+   *  dedicated section with the post's caption + operator context.md so
+   *  claude grounds the reply on what the post is actually about. */
+  postContext?: {
+    caption: string;
+    context_md: string;
+    media_type: string;
+    likes_count: number;
+    posted_at_text: string;
+  };
   /** Override the exec function (for tests). */
   exec?: ExecFn;
 }
@@ -136,6 +146,7 @@ export async function generateCandidates(opts: GenerateCandidatesOpts): Promise<
         avatarName: opts.avatarName,
         ...(opts.personId !== undefined ? { personId: opts.personId } : {}),
         ...(opts.session !== undefined ? { session: opts.session } : {}),
+        ...(opts.postContext !== undefined ? { postContext: opts.postContext } : {}),
         lens: { name: LENS_LABELS[lens], instructions: LENS_INSTRUCTIONS[lens] },
       }).then((prompt) => ({ lens, prompt })),
     ),

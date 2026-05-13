@@ -3,10 +3,11 @@
 // + operator context.md editor; right is a placeholder for the comments
 // list that lands in P2.
 
-import { useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAppShell } from "../components/app-shell.js";
-import { api, type ScrapedCommentRow, type ScrapedPostMeta } from "../lib/api.js";
+import { CandidateCard } from "../components/candidate-card.js";
+import { api, type ApprovalRow, type ScrapedCommentRow, type ScrapedPostMeta } from "../lib/api.js";
 import { cn } from "../lib/cn.js";
 
 export function ScrapedPostDetail(): ReactElement {
@@ -17,6 +18,7 @@ export function ScrapedPostDetail(): ReactElement {
   const [contextDraft, setContextDraft] = useState<string>("");
   const [comments, setComments] = useState<ScrapedCommentRow[]>([]);
   const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -47,11 +49,14 @@ export function ScrapedPostDetail(): ReactElement {
     if (selectedAvatar === null || post_id === undefined) return;
     let cancelled = false;
     const fetchOnce = (): void => {
-      api
-        .getScrapedPostComments(selectedAvatar, post_id)
-        .then((list) => {
+      void Promise.all([
+        api.getScrapedPostComments(selectedAvatar, post_id),
+        api.listPostApprovals(selectedAvatar, post_id),
+      ])
+        .then(([commentList, approvalList]) => {
           if (cancelled) return;
-          setComments(list);
+          setComments(commentList);
+          setApprovals(approvalList);
           setCommentsLoaded(true);
         })
         .catch(() => {
@@ -60,11 +65,33 @@ export function ScrapedPostDetail(): ReactElement {
         });
     };
     fetchOnce();
-    const id = setInterval(fetchOnce, 30_000);
+    const id = setInterval(fetchOnce, 10_000);
     return (): void => {
       cancelled = true;
       clearInterval(id);
     };
+  }, [selectedAvatar, post_id]);
+
+  // Map comment_id → most-recent approval row (for inline candidate rendering)
+  const approvalByCommentId = useMemo(() => {
+    const map = new Map<string, ApprovalRow>();
+    for (const r of approvals) {
+      if (r.comment_id) map.set(r.comment_id, r);
+    }
+    return map;
+  }, [approvals]);
+
+  const reloadComments = useCallback((): void => {
+    if (selectedAvatar === null || post_id === undefined) return;
+    void Promise.all([
+      api.getScrapedPostComments(selectedAvatar, post_id),
+      api.listPostApprovals(selectedAvatar, post_id),
+    ])
+      .then(([commentList, approvalList]) => {
+        setComments(commentList);
+        setApprovals(approvalList);
+      })
+      .catch(() => {});
   }, [selectedAvatar, post_id]);
 
   const saveContext = async (): Promise<void> => {
@@ -201,13 +228,35 @@ export function ScrapedPostDetail(): ReactElement {
         </div>
 
         <div className="space-y-4">
-          <div className="bg-white border border-gray-200 rounded-lg p-4">
-            <h2 className="text-sm font-semibold text-gray-900 mb-1">Comments</h2>
-            <p className="text-xs text-gray-500">
-              Coming in P2: per-post comment scraping. The crawler will open this post in a worker tab, scrape
-              the full comments thread, and stage 5-candidate replies for each new comment in the approvals
-              queue.
-            </p>
+          <div className="bg-white border border-gray-200 rounded-lg">
+            <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-gray-900">
+                Comments {commentsLoaded ? `(${comments.length})` : ""}
+              </h2>
+              <span className="text-[11px] text-gray-500">
+                Click <em>Generate reply</em> on a comment to draft 5 candidates
+              </span>
+            </div>
+            {!commentsLoaded ? (
+              <div className="p-4 text-sm text-gray-500 italic">loading…</div>
+            ) : comments.length === 0 ? (
+              <div className="p-4 text-sm text-gray-500">
+                No comments scraped yet. Hit Refresh up top to trigger an immediate pass.
+              </div>
+            ) : (
+              <ul className="divide-y divide-gray-100 max-h-[800px] overflow-y-auto">
+                {comments.map((c) => (
+                  <CommentRow
+                    key={c.comment_id}
+                    comment={c}
+                    approval={approvalByCommentId.get(c.comment_id) ?? null}
+                    avatar={selectedAvatar}
+                    postId={meta.post_id}
+                    onChange={reloadComments}
+                  />
+                ))}
+              </ul>
+            )}
           </div>
 
           <div className="bg-white border border-gray-200 rounded-lg p-4">
@@ -274,8 +323,57 @@ function RefreshButton({ label, onClick }: { label: string; onClick: () => Promi
   );
 }
 
-function CommentRow({ comment }: { comment: ScrapedCommentRow }): ReactElement {
+interface CommentRowProps {
+  comment: ScrapedCommentRow;
+  approval: ApprovalRow | null;
+  avatar: string;
+  postId: string;
+  onChange: () => void;
+}
+
+function CommentRow({ comment, approval, avatar, postId, onChange }: CommentRowProps): ReactElement {
   const ts = new Date(comment.utime * 1000);
+  const [generating, setGenerating] = useState(false);
+  const [picking, setPicking] = useState<number | null>(null);
+  const [showPromptFor, setShowPromptFor] = useState<number | null>(null);
+  const [remark, setRemark] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const pendingApproval = approval && approval.status === "pending" ? approval : null;
+  const pickedApproval = approval && approval.status === "sent" ? approval : null;
+  const pickedText =
+    pickedApproval && pickedApproval.picked_index !== undefined
+      ? pickedApproval.candidates[pickedApproval.picked_index]?.text
+      : undefined;
+
+  const generate = async (): Promise<void> => {
+    if (generating) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      await api.generateCommentReply(avatar, postId, comment.comment_id);
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const pick = async (idx: number): Promise<void> => {
+    if (!pendingApproval || picking !== null) return;
+    setPicking(idx);
+    setError(null);
+    try {
+      await api.pickApproval(avatar, pendingApproval.id, idx, remark.trim());
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPicking(null);
+    }
+  };
+
   return (
     <li className="px-4 py-3 flex gap-3">
       {comment.commenter_avatar_url !== undefined ? (
@@ -290,8 +388,8 @@ function CommentRow({ comment }: { comment: ScrapedCommentRow }): ReactElement {
           {comment.commenter_handle.charAt(0).toUpperCase()}
         </div>
       )}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
+      <div className="flex-1 min-w-0 space-y-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-sm font-medium text-gray-900">@{comment.commenter_handle}</span>
           <span className="text-[11px] text-gray-400">{ts.toLocaleString()}</span>
           {comment.status !== "pending" && (
@@ -307,10 +405,74 @@ function CommentRow({ comment }: { comment: ScrapedCommentRow }): ReactElement {
               {comment.status}
             </span>
           )}
+          {comment.likes_count > 0 && (
+            <span className="text-[11px] text-gray-500">❤️ {comment.likes_count}</span>
+          )}
         </div>
-        <div className="text-sm text-gray-800 whitespace-pre-wrap mt-0.5">{comment.text || "(empty)"}</div>
-        {comment.likes_count > 0 && (
-          <div className="text-[11px] text-gray-500 mt-0.5">❤️ {comment.likes_count}</div>
+        <div className="text-sm text-gray-800 whitespace-pre-wrap">{comment.text || "(empty)"}</div>
+
+        {pickedText !== undefined && (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wider font-semibold text-emerald-700 mb-1">
+              Your reply (copy-paste into Instagram for now — auto-send lands in P5)
+            </div>
+            <div className="text-sm text-gray-900 whitespace-pre-wrap">{pickedText}</div>
+          </div>
+        )}
+
+        {pendingApproval && pendingApproval.candidates.length > 0 && (
+          <div className="bg-amber-50/40 border border-amber-200 rounded-lg p-3 space-y-2">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+              AI suggested replies · pick one
+            </div>
+            <input
+              type="text"
+              value={remark}
+              onChange={(e) => setRemark(e.target.value)}
+              placeholder="Optional: why this one?"
+              className="w-full border border-gray-300 rounded px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {pendingApproval.candidates.map((c, i) => (
+                <CandidateCard
+                  key={i}
+                  candidate={c}
+                  showPrompt={showPromptFor === i}
+                  onTogglePrompt={() => setShowPromptFor(showPromptFor === i ? null : i)}
+                  onPick={() => void pick(i)}
+                  picking={picking === i}
+                  disabled={picking !== null && picking !== i}
+                  pickLabel="Pick this"
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!pendingApproval && !pickedText && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void generate()}
+              disabled={generating}
+              className="text-xs px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:bg-gray-300 inline-flex items-center gap-1.5"
+            >
+              {generating && (
+                <span
+                  aria-hidden
+                  className="inline-block w-3 h-3 rounded-full border-2 border-white/30 border-t-white animate-spin"
+                />
+              )}
+              <span>{generating ? "Generating 5…" : "Generate AI reply"}</span>
+            </button>
+            <span className="text-[11px] text-gray-500">5 lensed candidates, ~10-20s</span>
+          </div>
+        )}
+
+        {error !== null && (
+          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1">
+            {error}
+          </div>
         )}
       </div>
     </li>

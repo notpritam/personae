@@ -18,6 +18,7 @@ import {
   dismissApproval,
   enqueueApproval,
   getApproval,
+  getIdentityDb,
   hasPendingForHandle,
   listApprovals,
   markApprovalPicked,
@@ -89,34 +90,53 @@ export function makeApprovalsRoute(deps: ApprovalsRouteDeps): Hono<{ Variables: 
     const row = await markApprovalPicked(name, id, body.picked_index, remark);
     if (!row) return c.json({ error: "pick failed" }, 500);
 
-    // Mirror the picked text into chat.jsonl + push outbound to the extension.
-    // Multi-message bursts: each message is its own `out` row so the audit
-    // log mirrors what the recipient actually saw on Instagram. The single
-    // outbound_reply WS message carries the `messages` array so the extension
-    // sends them one-by-one with jittered delays.
+    // Two branches based on kind:
+    //   • dm_reply  → write to chat.jsonl + push outbound_reply over WS so the
+    //     extension types into the BS DM editor (existing flow).
+    //   • comment_reply → update the comment row in comment_index +
+    //     comments.jsonl so the post detail page reflects the reply. The
+    //     extension-side comment-send path is P5 — for now the operator
+    //     copy-pastes the reply text into BS manually.
     try {
       const messages =
         Array.isArray(picked.messages) && picked.messages.length > 1 ? picked.messages : [picked.text];
-      for (const m of messages) {
-        await appendMessage(name, row.platform as Platform, row.sender_handle, {
-          ts: new Date().toISOString(),
-          dir: "out",
-          text: m,
-        });
-      }
-      const bridgePlatform = asBridgePlatform(row.platform);
-      if (bridgePlatform !== null) {
-        deps.pushOutbound({
-          type: "outbound_reply",
-          platform: bridgePlatform,
-          thread_url: row.thread_url ?? "",
-          sender_handle: row.sender_handle,
-          text: picked.text,
-          ...(messages.length > 1 ? { messages } : {}),
-          marker: MARKER,
-        });
+
+      if (row.kind === "comment_reply") {
+        if (row.post_id && row.comment_id) {
+          const db = getIdentityDb();
+          if (db) {
+            db.prepare(
+              `UPDATE comment_index SET status='replied', replied_at=?, approval_id=? WHERE comment_id=?`,
+            ).run(new Date().toISOString(), row.id, row.comment_id);
+            db.prepare(`UPDATE post_index SET replied_count = replied_count + 1 WHERE post_id = ?`).run(
+              row.post_id,
+            );
+          }
+        }
+        // No outbound push yet — P5 wires the extension-side comment-sender.
       } else {
-        warn("approvals.platform_not_bridgeable", { platform: row.platform });
+        // DM path — existing behaviour.
+        for (const m of messages) {
+          await appendMessage(name, row.platform as Platform, row.sender_handle, {
+            ts: new Date().toISOString(),
+            dir: "out",
+            text: m,
+          });
+        }
+        const bridgePlatform = asBridgePlatform(row.platform);
+        if (bridgePlatform !== null) {
+          deps.pushOutbound({
+            type: "outbound_reply",
+            platform: bridgePlatform,
+            thread_url: row.thread_url ?? "",
+            sender_handle: row.sender_handle,
+            text: picked.text,
+            ...(messages.length > 1 ? { messages } : {}),
+            marker: MARKER,
+          });
+        } else {
+          warn("approvals.platform_not_bridgeable", { platform: row.platform });
+        }
       }
     } catch (e) {
       warn("approvals.send_failed", { id, err: String(e instanceof Error ? e.message : e) });

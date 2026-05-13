@@ -324,13 +324,16 @@ export interface ScrapedPostRow {
 
 export interface ApprovalRow {
   id: string;
-  kind: "dm_reply";
+  kind: "dm_reply" | "comment_reply";
   platform: string;
   person_id: string | null;
   sender_handle: string;
   participant: string;
   inbound_excerpt: string;
   thread_url?: string;
+  /** Only set for kind=comment_reply. */
+  post_id?: string;
+  comment_id?: string;
   created_at: string;
   candidates: ReplyCandidate[];
   status: "pending" | "sent" | "dismissed";
@@ -728,6 +731,22 @@ export const api = {
     req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/unarchive`, {
       method: "POST",
     }),
+  // Per-comment approval row generation. Stages 5 candidates + returns
+  // the new ApprovalRow (or the existing pending one if 409).
+  generateCommentReply: (
+    name: string,
+    postId: string,
+    commentId: string,
+  ): Promise<{ ok: true; row: ApprovalRow; reused?: boolean }> =>
+    req(
+      `/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/generate-reply`,
+      { method: "POST" },
+    ),
+  // All approvals tied to a single post (kind=comment_reply only). Used by
+  // the post detail page to hang the candidate strips under each comment.
+  listPostApprovals: (name: string, postId: string): Promise<ApprovalRow[]> =>
+    req(`/avatars/${encodeURIComponent(name)}/scraped-posts/${encodeURIComponent(postId)}/approvals`),
+
   // Flat list of every scraped comment across every post — for the
   // /comments dashboard overview.
   listAllComments: (

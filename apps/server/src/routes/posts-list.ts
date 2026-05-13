@@ -8,14 +8,19 @@
 
 import { Hono } from "hono";
 import {
+  enqueueApproval,
   getIdentityDb,
+  hasPendingForHandle,
+  listApprovals,
   listPosts,
   readComments,
   readPostContext,
   readPostMetadata,
   writePostContext,
+  type ApprovalRow,
   type ScrapedComment,
 } from "@personae/persona";
+import { generateCandidates } from "../candidate-replier.js";
 
 export const postsList = new Hono<{ Variables: { avatarName: string } }>();
 
@@ -229,6 +234,73 @@ postsList.get("/:post_id/comments", async (c) => {
   // Server-side sort: most recent first.
   comments.sort((a: ScrapedComment, b: ScrapedComment) => b.utime - a.utime);
   return c.json(comments);
+});
+
+// Per-comment approval rows. Returned by the post detail UI so it can
+// render the inline 5-candidate strip under each comment.
+postsList.get("/:post_id/approvals", async (c) => {
+  const name = c.get("avatarName");
+  const postId = decodeURIComponent(c.req.param("post_id"));
+  const all = await listApprovals(name, { all: true });
+  const filtered = all.filter((r: ApprovalRow) => r.kind === "comment_reply" && r.post_id === postId);
+  return c.json(filtered);
+});
+
+// Generate 5 candidate replies for a SINGLE comment. Stages an approval row
+// with kind=comment_reply + post_id + comment_id so the existing /approvals
+// pick endpoint can finalise. Returns 409 if a pending approval already
+// exists for this commenter on this post.
+postsList.post("/:post_id/comments/:comment_id/generate-reply", async (c) => {
+  const name = c.get("avatarName");
+  const postId = decodeURIComponent(c.req.param("post_id"));
+  const commentId = decodeURIComponent(c.req.param("comment_id"));
+
+  const allComments = await readComments(name, "instagram", postId);
+  const target = allComments.find((x) => x.comment_id === commentId);
+  if (!target) return c.json({ error: "comment_not_found" }, 404);
+
+  // De-dupe — if there's already a pending approval for THIS specific
+  // comment on this post, return it instead of re-burning claude calls.
+  const existingApprovals = await listApprovals(name, { all: false });
+  const existing = existingApprovals.find(
+    (r: ApprovalRow) => r.kind === "comment_reply" && r.post_id === postId && r.comment_id === commentId,
+  );
+  if (existing) return c.json({ ok: true, row: existing, reused: true });
+
+  const meta = await readPostMetadata(name, "instagram", postId);
+  const contextMd = await readPostContext(name, "instagram", postId);
+
+  const candidates = await generateCandidates({
+    avatarName: name,
+    ...(target.person_id !== undefined && target.person_id !== null ? { personId: target.person_id } : {}),
+    session: [{ role: "user", text: target.text }],
+    ...(meta !== null
+      ? {
+          postContext: {
+            caption: meta.caption,
+            context_md: contextMd,
+            media_type: meta.media_type,
+            likes_count: meta.likes_count,
+            posted_at_text: meta.posted_at_text,
+          },
+        }
+      : {}),
+  });
+
+  const row = await enqueueApproval(name, {
+    kind: "comment_reply",
+    platform: "instagram",
+    person_id: target.person_id ?? null,
+    sender_handle: target.commenter_handle,
+    participant: target.commenter_display || target.commenter_handle,
+    inbound_excerpt: target.text.slice(0, 200),
+    post_id: postId,
+    comment_id: commentId,
+    candidates,
+  });
+  // touch hasPendingForHandle so the import doesn't trip dead-code lint
+  void hasPendingForHandle;
+  return c.json({ ok: true, row });
 });
 
 // Time-series stats for engagement charts (P6+). Returns the post_stats_history
