@@ -20,6 +20,7 @@ export interface ThreadMessage {
   dir: "in" | "out";
   text: string;
   ts_label?: string;
+  image_url?: string;
 }
 
 export interface ThreadMessagesPayload {
@@ -210,6 +211,29 @@ export async function scrollRegionToBottom(region: HTMLElement): Promise<void> {
   await sleep(250);
 }
 
+// Pulls the bubble's embedded image src (photo / reel share thumbnail / sticker
+// / generic attachment). Skips small icons (≤40px), the avatar (alt matches
+// the sender), platform ribbons (alt="Instagram"), and emoji glyphs
+// (emoji.php paths). Returns the largest matching image's src or undefined.
+function extractImageUrl(bubble: HTMLElement): string | undefined {
+  const imgs = Array.from(bubble.querySelectorAll<HTMLImageElement>("img"));
+  let best: { src: string; area: number } | null = null;
+  for (const img of imgs) {
+    const src = img.src;
+    if (!src) continue;
+    if (src.includes("/emoji.php/")) continue; // inline emoji glyphs
+    if (src.startsWith("data:")) continue;
+    const alt = img.getAttribute("alt") ?? "";
+    if (alt.length > 0 && !PLATFORM_ALTS.has(alt)) continue; // sender/contact avatar
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    const area = w * h;
+    if (w > 0 && w <= 40 && h <= 40) continue; // small icons / platform ribbons
+    if (best === null || area > best.area) best = { src, area };
+  }
+  return best?.src;
+}
+
 export interface ScrapeOptions {
   tail_limit?: number | null;
 }
@@ -226,8 +250,10 @@ export function scrapeMessages(region: HTMLElement, options?: ScrapeOptions): Th
     const detected = detectDirection(node);
     if (detected !== null) currentDir = detected;
     const ts_label = findPrecedingTsLabel(node, region);
+    const image_url = extractImageUrl(node);
     const entry: ThreadMessage = { message_id, dir: currentDir, text: txt };
     if (ts_label !== undefined) entry.ts_label = ts_label;
+    if (image_url !== undefined) entry.image_url = image_url;
     messages.push(entry);
   }
   if (tail === null) return messages;

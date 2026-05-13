@@ -87,6 +87,7 @@ export interface ScrapedThreadMessage {
   dir: "in" | "out";
   text: string;
   ts_label?: string;
+  image_url?: string;
 }
 
 export interface ScrapedThreadDoc {

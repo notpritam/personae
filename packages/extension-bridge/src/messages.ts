@@ -72,6 +72,9 @@ const ThreadMessage = z.object({
   dir: z.enum(["in", "out"]),
   text: z.string(),
   ts_label: z.string().optional(),
+  // Optional media — image_url is the bubble's embedded image (photo / reel
+  // share thumbnail / sticker). Caller will set when found.
+  image_url: z.string().optional(),
 });
 
 const ThreadMessages = z.object({

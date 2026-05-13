@@ -303,22 +303,35 @@ export function Inbox(): ReactElement {
                         </span>
                       </div>
                     )}
-                    {group.items.map((m) => (
-                      <div
-                        key={m.message_id}
-                        className={`flex ${m.dir === "out" ? "justify-end" : "justify-start"}`}
-                      >
+                    {group.items.map((m) => {
+                      const hasText = m.text.length > 0;
+                      const hasImage = m.image_url !== undefined && m.image_url.length > 0;
+                      return (
                         <div
-                          className={`max-w-[70%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap ${
-                            m.dir === "out"
-                              ? "bg-blue-500 text-white rounded-br-sm"
-                              : "bg-gray-200 text-gray-900 rounded-bl-sm"
-                          }`}
+                          key={m.message_id}
+                          className={`flex ${m.dir === "out" ? "justify-end" : "justify-start"}`}
                         >
-                          {m.text}
+                          <div
+                            className={`max-w-[70%] rounded-2xl overflow-hidden ${
+                              m.dir === "out"
+                                ? "bg-blue-500 text-white rounded-br-sm"
+                                : "bg-gray-200 text-gray-900 rounded-bl-sm"
+                            } ${hasImage && !hasText ? "p-0" : "px-3 py-2"}`}
+                          >
+                            {hasImage && (
+                              <a href={m.image_url} target="_blank" rel="noreferrer" className="block">
+                                <img src={m.image_url} alt="" className="max-w-full max-h-72 block" />
+                              </a>
+                            )}
+                            {hasText && (
+                              <div className={`text-sm whitespace-pre-wrap ${hasImage ? "px-3 py-2" : ""}`}>
+                                {m.text}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ))
               )}

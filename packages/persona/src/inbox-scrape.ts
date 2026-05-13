@@ -31,6 +31,7 @@ export interface ScrapedThreadMessage {
   dir: "in" | "out";
   text: string;
   ts_label?: string | undefined;
+  image_url?: string | undefined;
 }
 
 export interface ScrapedThreadMeta {
@@ -120,7 +121,7 @@ async function readExistingMessages(path: string): Promise<Map<string, ScrapedTh
 }
 
 function messagesDiffer(a: ScrapedThreadMessage, b: ScrapedThreadMessage): boolean {
-  return a.dir !== b.dir || a.text !== b.text || a.ts_label !== b.ts_label;
+  return a.dir !== b.dir || a.text !== b.text || a.ts_label !== b.ts_label || a.image_url !== b.image_url;
 }
 
 export interface AppendThreadMessagesOptions {
