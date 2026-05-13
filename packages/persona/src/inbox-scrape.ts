@@ -135,25 +135,46 @@ export async function appendThreadMessages(
   const metaPath = threadMetaPath(avatarName, platform, threadKey);
   await mkdir(dirname(jsonlPath), { recursive: true });
 
-  // Existing messages keyed by message_id, insertion-order preserved by Map.
-  const merged = await readExistingMessages(jsonlPath);
-  let dirty = false;
+  // Existing messages keyed by message_id, insertion order = existing
+  // chronological order on disk.
+  const existing = await readExistingMessages(jsonlPath);
+
+  // Incoming order from the scraper is authoritative for the visible window
+  // (DOM document order = chronological top-to-bottom). Rebuild the merged
+  // sequence as:
+  //   1. existing messages NOT in incoming  (older than incoming's window)
+  //   2. incoming messages in their original order, using incoming's latest
+  //      field values (dir / text / ts_label) for both new and overlapping ids
+  // This preserves chronology when new messages append at the tail AND
+  // self-heals when incoming carries a corrected direction for an entry that
+  // had previously been persisted with the wrong direction.
+  const incomingIds = new Set(messages.map((m) => m.message_id));
+  const merged: ScrapedThreadMessage[] = [];
+  for (const [id, msg] of existing) {
+    if (!incomingIds.has(id)) merged.push(msg);
+  }
   for (const msg of messages) {
-    const existing = merged.get(msg.message_id);
-    if (existing === undefined) {
-      // New — append at end.
-      merged.set(msg.message_id, msg);
-      dirty = true;
-    } else if (messagesDiffer(existing, msg)) {
-      // Same message_id, fields changed (e.g. dir was wrong before today's
-      // fix). Update in place — keeps original position via Map semantics.
-      merged.set(msg.message_id, msg);
-      dirty = true;
+    merged.push(msg);
+  }
+
+  // Decide whether the file actually needs to be rewritten. Compare merged
+  // to existing by length + per-entry equality at the same index.
+  const sameLength = merged.length === existing.size;
+  let dirty = !sameLength;
+  if (!dirty) {
+    let i = 0;
+    for (const old of existing.values()) {
+      const next = merged[i];
+      if (next === undefined || next.message_id !== old.message_id || messagesDiffer(next, old)) {
+        dirty = true;
+        break;
+      }
+      i++;
     }
   }
 
   if (dirty) {
-    const lines = Array.from(merged.values()).map((m) => JSON.stringify(m));
+    const lines = merged.map((m) => JSON.stringify(m));
     await atomicWrite(jsonlPath, lines.length > 0 ? lines.join("\n") + "\n" : "");
   }
 
