@@ -1,9 +1,10 @@
 // extension/src/content/thread-scraper.ts
 // Worker-tab content script. Reads the sender claim (from URL hash or SW),
 // clicks the matching thread row in the left rail, waits for the conversation
-// detail pane, then every 10s scrapes the last 10 visible messages (with
-// participant header) and pushes a typed thread_messages runtime message
-// + a thread_activity_ping to keep the SW's idle clock fresh.
+// detail pane, then every 10s scrolls the message region to the bottom and
+// scrapes the last 10 visible messages (with participant header) and pushes
+// a typed thread_messages runtime message + a thread_activity_ping to keep
+// the SW's idle clock fresh.
 
 import { log } from "../shared/logger.js";
 import type { StatusWidget } from "./status-widget.js";
@@ -203,7 +204,17 @@ function detectDirection(bubble: HTMLElement): "in" | "out" | null {
   return null; // inherit
 }
 
-function scrapeMessages(region: HTMLElement): ThreadMessage[] {
+export async function scrollRegionToBottom(region: HTMLElement): Promise<void> {
+  region.scrollTop = region.scrollHeight;
+  await sleep(250);
+}
+
+export interface ScrapeOptions {
+  tail_limit?: number | null;
+}
+
+export function scrapeMessages(region: HTMLElement, options?: ScrapeOptions): ThreadMessage[] {
+  const tail = options?.tail_limit === undefined ? TAIL_LIMIT : options.tail_limit;
   const nodes = Array.from(region.querySelectorAll<HTMLElement>("[data-message-id]"));
   const messages: ThreadMessage[] = [];
   let currentDir: "in" | "out" = "in";
@@ -218,9 +229,11 @@ function scrapeMessages(region: HTMLElement): ThreadMessage[] {
     if (ts_label !== undefined) entry.ts_label = ts_label;
     messages.push(entry);
   }
-  // Take the last N
-  return messages.slice(-TAIL_LIMIT);
+  if (tail === null) return messages;
+  return messages.slice(-tail);
 }
+
+export { scrapeHeader };
 
 export function startThreadScraper(widget?: StatusWidget): () => void {
   log.info("thread-scraper: started");
@@ -256,8 +269,12 @@ export function startThreadScraper(widget?: StatusWidget): () => void {
     log.info("thread-scraper: detail pane ready", { sender_name });
     widget?.recordActivity("detail_ready", sender_name);
 
-    const tick = (): void => {
+    const tick = async (): Promise<void> => {
       try {
+        const regionForScroll = document.querySelector<HTMLElement>(
+          '[role="region"][aria-label*="Message list"]',
+        );
+        if (regionForScroll !== null) await scrollRegionToBottom(regionForScroll);
         const header = scrapeHeader();
         if (header === null) {
           log.info("thread-scraper: header not yet ready");
@@ -308,8 +325,10 @@ export function startThreadScraper(widget?: StatusWidget): () => void {
     };
 
     // first pass shortly after detail pane mounts, then on interval
-    tick();
-    interval = setInterval(tick, SCRAPE_INTERVAL_MS);
+    void tick();
+    interval = setInterval(() => {
+      void tick();
+    }, SCRAPE_INTERVAL_MS);
   })().catch((err) => log.warn("thread-scraper: bootstrap failed", err));
 
   return (): void => {
