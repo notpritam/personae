@@ -2,6 +2,7 @@
 // Service-worker entry. Owns the WsClient singleton and routes outbound_reply to the active Business Suite tab.
 
 import { WsClient } from "./ws-client.js";
+import { startInboxTabSupervisor } from "./inbox-tab.js";
 import { getSecret } from "../shared/storage.js";
 import type { ConnState } from "./ws-client.js";
 import type { OutboundReplyMsg, WsMessage } from "@personae/extension-bridge";
@@ -20,6 +21,7 @@ async function boot(): Promise<void> {
     if (msg.type === "outbound_reply") void forwardToContentScript(msg);
   });
   client.start();
+  startInboxTabSupervisor();
 }
 
 async function forwardToContentScript(msg: OutboundReplyMsg): Promise<void> {
