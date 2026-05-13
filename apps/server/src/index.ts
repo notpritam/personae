@@ -18,7 +18,7 @@ import { memory } from "./routes/memory.js";
 import { state } from "./routes/state.js";
 import { assets } from "./routes/assets.js";
 import { avatarPosts, allPosts } from "./routes/posts.js";
-import { inbox as inboxRoute } from "./routes/inbox.js";
+import { inbox as inboxRoute, mountInboxRefresh } from "./routes/inbox.js";
 import { home as homeRoute } from "./routes/home.js";
 import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-pairing.js";
 import { mountDmSend } from "./routes/dm-send.js";
@@ -123,6 +123,14 @@ async function main(): Promise<void> {
       if (bridge) bridge.pushOutbound(m);
       else if (paired) outboundQueue.enqueue(paired, m);
       else warn("dm.send.no_extension_config", {});
+    },
+  });
+
+  mountInboxRefresh(app, {
+    pushRefresh: (m) => {
+      if (bridge) bridge.pushRefresh(m);
+      else if (paired) outboundQueue.enqueue(paired, m);
+      else warn("inbox.refresh.no_extension_config", {});
     },
   });
 

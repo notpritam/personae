@@ -18,7 +18,7 @@ describe("OutboundQueue", () => {
     const q = new OutboundQueue();
     q.enqueue("maya", msg("a", "1"));
     q.enqueue("maya", msg("b", "2"));
-    expect(q.drain("maya").map((m) => m.text)).toEqual(["1", "2"]);
+    expect(q.drain("maya").map((m) => (m.type === "outbound_reply" ? m.text : null))).toEqual(["1", "2"]);
     expect(q.drain("maya")).toEqual([]);
   });
 
@@ -26,8 +26,8 @@ describe("OutboundQueue", () => {
     const q = new OutboundQueue();
     q.enqueue("maya", msg("a", "1"));
     q.enqueue("ramon", msg("a", "2"));
-    expect(q.drain("ramon").map((m) => m.text)).toEqual(["2"]);
-    expect(q.drain("maya").map((m) => m.text)).toEqual(["1"]);
+    expect(q.drain("ramon").map((m) => (m.type === "outbound_reply" ? m.text : null))).toEqual(["2"]);
+    expect(q.drain("maya").map((m) => (m.type === "outbound_reply" ? m.text : null))).toEqual(["1"]);
   });
 
   it("size() returns current length", () => {

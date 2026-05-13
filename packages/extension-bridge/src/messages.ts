@@ -121,6 +121,12 @@ const HomeSnapshot = z.object({
   recent_posts: z.array(HomeRecentPost),
 });
 
+const RefreshRequest = z.object({
+  type: z.literal("refresh_request"),
+  scope: z.enum(["all", "thread", "deep_thread"]),
+  thread_key: z.string().optional(),
+});
+
 export const WsMessageSchema = z.discriminatedUnion("type", [
   Hello,
   Welcome,
@@ -133,6 +139,7 @@ export const WsMessageSchema = z.discriminatedUnion("type", [
   InboxListSnapshot,
   ThreadMessages,
   HomeSnapshot,
+  RefreshRequest,
 ]);
 
 export type WsMessage = z.infer<typeof WsMessageSchema>;
@@ -145,6 +152,7 @@ export type InboxListSnapshotMsg = z.infer<typeof InboxListSnapshot>;
 export type ThreadMessagesMsg = z.infer<typeof ThreadMessages>;
 export type ThreadMessage = z.infer<typeof ThreadMessage>;
 export type HomeSnapshotMsg = z.infer<typeof HomeSnapshot>;
+export type RefreshRequestMsg = z.infer<typeof RefreshRequest>;
 export type HomeRecentPost = z.infer<typeof HomeRecentPost>;
 export type HomeTodoComment = z.infer<typeof HomeTodoComment>;
 

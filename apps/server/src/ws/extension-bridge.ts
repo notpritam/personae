@@ -13,6 +13,7 @@ import {
   type ThreadMessagesMsg,
   type HomeSnapshotMsg,
   type OutboundReplyMsg,
+  type RefreshRequestMsg,
 } from "@personae/extension-bridge";
 import type { OutboundQueue } from "./outbound-queue.js";
 
@@ -105,6 +106,8 @@ export class ExtensionBridge {
         return;
       case "welcome":
       case "outbound_reply":
+      case "refresh_request":
+        // Server→client only — ignore if a client ever echoes one.
         return;
       default: {
         const _exhaustive: never = msg;
@@ -114,6 +117,14 @@ export class ExtensionBridge {
   }
 
   pushOutbound(msg: OutboundReplyMsg): void {
+    if (this.socket && this.helloed) {
+      this.sendTyped(msg);
+    } else {
+      this.opts.queue.enqueue(this.opts.pairedAvatar, msg);
+    }
+  }
+
+  pushRefresh(msg: RefreshRequestMsg): void {
     if (this.socket && this.helloed) {
       this.sendTyped(msg);
     } else {

@@ -13,6 +13,7 @@ import { openBusinessSuiteTabs } from "./services/tab-supervisor.js";
 import {
   ensureWorkerTabs,
   getSenderForTab,
+  getTabIdForSender,
   isWorkerTab,
   markActivity,
   maybeCloseIdle,
@@ -25,7 +26,61 @@ import { startTabValidator, TAB_VALIDATOR_ALARM, runValidationPass } from "./ser
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
-import type { HomeSnapshotMsg, InboxListSnapshotMsg, ThreadMessagesMsg } from "@personae/extension-bridge";
+import type {
+  HomeSnapshotMsg,
+  InboxListSnapshotMsg,
+  RefreshRequestMsg,
+  ThreadMessagesMsg,
+} from "@personae/extension-bridge";
+
+const INBOX_ALL_URL_PATTERN = "https://business.facebook.com/latest/inbox/all*";
+
+async function findMonitorTabId(): Promise<number | null> {
+  const tabs = await chrome.tabs.query({ url: INBOX_ALL_URL_PATTERN });
+  const workerTabIds = new Set(listWorkerTabs().map((w) => w.tabId));
+  for (const t of tabs) {
+    if (typeof t.id === "number" && !workerTabIds.has(t.id)) return t.id;
+  }
+  return null;
+}
+
+async function sendRefreshTo(tabId: number, kind: "refresh_now" | "deep_rescrape"): Promise<void> {
+  try {
+    await chrome.tabs.sendMessage(tabId, { kind });
+    log.info("background: sent refresh to tab", { tabId, kind });
+  } catch (err) {
+    log.warn("background: refresh sendMessage failed", { tabId, kind, err: String(err) });
+  }
+}
+
+async function dispatchRefresh(msg: RefreshRequestMsg): Promise<void> {
+  if (msg.scope === "all") {
+    const monitorTabId = await findMonitorTabId();
+    if (monitorTabId !== null) await sendRefreshTo(monitorTabId, "refresh_now");
+    for (const w of listWorkerTabs()) await sendRefreshTo(w.tabId, "refresh_now");
+    return;
+  }
+  if (msg.scope === "thread") {
+    if (msg.thread_key === undefined) {
+      log.warn("background: refresh_request scope=thread without thread_key");
+      return;
+    }
+    const tabId = getTabIdForSender(msg.thread_key);
+    if (tabId !== null) await sendRefreshTo(tabId, "refresh_now");
+    else log.warn("background: no worker tab for refresh_request", { thread_key: msg.thread_key });
+    return;
+  }
+  if (msg.scope === "deep_thread") {
+    if (msg.thread_key === undefined) {
+      log.warn("background: refresh_request scope=deep_thread without thread_key");
+      return;
+    }
+    const tabId = getTabIdForSender(msg.thread_key);
+    if (tabId !== null) await sendRefreshTo(tabId, "deep_rescrape");
+    else log.warn("background: no worker tab for deep_rescrape", { thread_key: msg.thread_key });
+    return;
+  }
+}
 
 log.info("background: module loaded");
 
@@ -49,6 +104,12 @@ async function boot(): Promise<void> {
       void openBusinessSuiteTabs();
       startIdleAlarm();
       startTabValidator({ listWorkerTabs, closeWorkerTab });
+    }
+  });
+  client.onMessage((m) => {
+    if (m.type === "refresh_request") {
+      log.info("background: refresh_request", { scope: m.scope, thread_key: m.thread_key });
+      void dispatchRefresh(m);
     }
   });
   client.start();
@@ -135,6 +196,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           if (prev !== "connected" && next === "connected") {
             log.info("background: ws connected (post-rebind) — opening BS tabs");
             void openBusinessSuiteTabs();
+          }
+        });
+        client.onMessage((m) => {
+          if (m.type === "refresh_request") {
+            log.info("background: refresh_request (post-rebind)", {
+              scope: m.scope,
+              thread_key: m.thread_key,
+            });
+            void dispatchRefresh(m);
           }
         });
         client.start();

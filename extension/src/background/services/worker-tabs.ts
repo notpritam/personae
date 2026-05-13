@@ -34,6 +34,10 @@ export function getSenderForTab(tabId: number): string | null {
   return byTabId.get(tabId)?.sender_name ?? null;
 }
 
+export function getTabIdForSender(sender_name: string): number | null {
+  return bySender.get(sender_name)?.tabId ?? null;
+}
+
 export function markActivity(sender_name: string): void {
   const rec = bySender.get(sender_name);
   if (!rec) return;

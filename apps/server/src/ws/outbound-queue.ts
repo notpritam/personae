@@ -1,18 +1,21 @@
 // apps/server/src/ws/outbound-queue.ts
-// Per-avatar FIFO of pending outbound_reply messages awaiting a connected extension.
+// Per-avatar FIFO of pending server→client messages (outbound_reply + refresh_request)
+// awaiting a connected extension.
 
-import type { OutboundReplyMsg } from "@personae/extension-bridge";
+import type { OutboundReplyMsg, RefreshRequestMsg } from "@personae/extension-bridge";
+
+export type QueuedMsg = OutboundReplyMsg | RefreshRequestMsg;
 
 export class OutboundQueue {
-  private readonly q: Map<string, OutboundReplyMsg[]> = new Map();
+  private readonly q: Map<string, QueuedMsg[]> = new Map();
 
-  enqueue(avatar: string, msg: OutboundReplyMsg): void {
+  enqueue(avatar: string, msg: QueuedMsg): void {
     const list = this.q.get(avatar) ?? [];
     list.push(msg);
     this.q.set(avatar, list);
   }
 
-  drain(avatar: string): OutboundReplyMsg[] {
+  drain(avatar: string): QueuedMsg[] {
     const list = this.q.get(avatar) ?? [];
     this.q.set(avatar, []);
     return list;

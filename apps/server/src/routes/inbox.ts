@@ -2,14 +2,23 @@
 // Read-only endpoints over the scraped inbox state. The extension is the
 // writer (via the WS bridge); these expose what the dashboard surfaces.
 //
-//   GET /                                    -> InboxList[] across known platforms
-//   GET /:platform                            -> InboxList or 404
-//   GET /:platform/:thread_key/messages       -> ScrapedThreadDoc or 404
+//   GET  /                                          -> InboxList[] across known platforms
+//   GET  /:platform                                  -> InboxList or 404
+//   GET  /:platform/:thread_key/messages             -> ScrapedThreadDoc or 404
+//   POST /:platform/refresh                          -> nudge extension to refresh inbox list
+//   POST /:platform/:thread_key/refresh              -> nudge extension to refresh one thread
+//   POST /:platform/:thread_key/deep-rescrape        -> nudge extension to deep-rescrape a thread
+//
+// The POST endpoints are wired by mountInboxRefresh in index.ts so the
+// route handlers can call ExtensionBridge.pushRefresh without importing
+// the bridge module directly.
 
-import { Hono } from "hono";
+import type { Hono } from "hono";
+import { Hono as HonoCtor } from "hono";
 import { listAllInboxLists, readInboxList, readThreadMessages } from "@personae/persona";
+import type { RefreshRequestMsg } from "@personae/extension-bridge";
 
-export const inbox = new Hono<{ Variables: { avatarName: string } }>();
+export const inbox = new HonoCtor<{ Variables: { avatarName: string } }>();
 
 inbox.get("/", async (c) => {
   const name = c.get("avatarName");
@@ -33,3 +42,24 @@ inbox.get("/:platform/:thread_key/messages", async (c) => {
   if (!doc) return c.json({ error: "not_found" }, 404);
   return c.json(doc);
 });
+
+export interface InboxRefreshDeps {
+  pushRefresh: (m: RefreshRequestMsg) => void;
+}
+
+export function mountInboxRefresh(app: Hono, deps: InboxRefreshDeps): void {
+  app.post("/avatars/:name/inbox/:platform/refresh", (c) => {
+    deps.pushRefresh({ type: "refresh_request", scope: "all" });
+    return c.json({ ok: true });
+  });
+  app.post("/avatars/:name/inbox/:platform/:thread_key/refresh", (c) => {
+    const threadKey = decodeURIComponent(c.req.param("thread_key"));
+    deps.pushRefresh({ type: "refresh_request", scope: "thread", thread_key: threadKey });
+    return c.json({ ok: true });
+  });
+  app.post("/avatars/:name/inbox/:platform/:thread_key/deep-rescrape", (c) => {
+    const threadKey = decodeURIComponent(c.req.param("thread_key"));
+    deps.pushRefresh({ type: "refresh_request", scope: "deep_thread", thread_key: threadKey });
+    return c.json({ ok: true });
+  });
+}
