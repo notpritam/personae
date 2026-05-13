@@ -12,3 +12,11 @@ export * from "./assets.js";
 export * from "./state.js";
 export * from "./platform-thread.js";
 export { renderPersonaMd } from "./render-persona.js";
+export {
+  setIdentityDb,
+  getIdentityDb,
+  resolveIdentity,
+  createPerson,
+  addIdentity,
+  identitiesOf,
+} from "./identity.js";

@@ -22,6 +22,8 @@ import { mountExtensionPairing, mountExtensionStatus } from "./routes/extension-
 import { ExtensionBridge } from "./ws/extension-bridge.js";
 import { OutboundQueue } from "./ws/outbound-queue.js";
 import { extensionSecretPath } from "@personae/persona";
+import { processInboundDM } from "./ig-handler.js";
+import { warn } from "./log.js";
 
 async function main(): Promise<void> {
   await initDb();
@@ -44,8 +46,10 @@ async function main(): Promise<void> {
       secret,
       pairedAvatar: paired,
       queue: outboundQueue,
-      onInbound: () => {
-        // Task 7 wires this to ig-handler.processInboundDM
+      onInbound: (m) => {
+        void processInboundDM(paired, m).catch((err) =>
+          warn("ig.handler.failed", { mid: m.sender_handle, platform: m.platform, err: String(err) }),
+        );
       },
     });
     const liveBridge = bridge;
