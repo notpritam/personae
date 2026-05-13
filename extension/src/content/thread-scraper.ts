@@ -138,21 +138,69 @@ function findPrecedingTsLabel(messageEl: HTMLElement, region: HTMLElement): stri
   return undefined;
 }
 
+// Reliable direction signals (in priority order):
+//   1. Row container has "Sent"/"Delivered"/"Seen"/"Read" status leaf div → "out"
+//   2. Row container has class x13a6bvl (right-aligned, only the LAST outbound) → "out"
+//   3. Row contains an <img alt="..."> with a non-platform alt → "in"
+// Class-based bubble checks (xney33w / x3wr0uh) are NOT reliable — Meta reuses
+// the same colour classes for both directions in different surface contexts.
+// For continuation messages with none of these signals, inherit the most
+// recently detected direction (default "in" so the first bubble defaults to
+// inbound, which is overwhelmingly the common case for an unread thread).
+const PLATFORM_ALTS = new Set(["Instagram", "Facebook", "Messenger", "WhatsApp", ""]);
+const STATUS_RE = /^(Sent|Delivered|Seen|Read)(\s.*)?$/;
+
+function findRowContainer(bubble: HTMLElement): HTMLElement | null {
+  let node: HTMLElement | null = bubble;
+  for (let i = 0; i < 10 && node !== null; i++) {
+    if (
+      node.classList.contains("xuk3077") &&
+      (node.classList.contains("x1nhvcw1") || node.classList.contains("x13a6bvl"))
+    ) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+function detectDirection(bubble: HTMLElement): "in" | "out" | null {
+  const row = findRowContainer(bubble);
+  if (row === null) return null;
+
+  // Signal 1: alignment class on row → outbound
+  if (row.classList.contains("x13a6bvl")) return "out";
+
+  // Signal 2: status text in a small leaf div → outbound
+  const divs = row.querySelectorAll<HTMLElement>("div");
+  for (const div of divs) {
+    if (div.children.length > 0) continue; // leaf only
+    const t = div.textContent?.trim() ?? "";
+    if (t.length > 0 && t.length < 30 && STATUS_RE.test(t)) return "out";
+  }
+
+  // Signal 3: participant avatar in the row → inbound
+  const imgs = row.querySelectorAll<HTMLImageElement>("img.img");
+  for (const img of imgs) {
+    const alt = img.getAttribute("alt") ?? "";
+    if (alt.length > 0 && !PLATFORM_ALTS.has(alt)) return "in";
+  }
+
+  return null; // inherit
+}
+
 function scrapeMessages(region: HTMLElement): ThreadMessage[] {
   const nodes = Array.from(region.querySelectorAll<HTMLElement>("[data-message-id]"));
   const messages: ThreadMessage[] = [];
+  let currentDir: "in" | "out" = "in";
   for (const node of nodes) {
     const message_id = node.getAttribute("data-message-id");
     if (!message_id) continue;
     const txt = text(node);
-    let dir: "in" | "out" = "in";
-    if (node.classList.contains("xney33w") || node.querySelector(".xney33w") !== null) {
-      dir = "in";
-    } else if (node.classList.contains("x3wr0uh") || node.querySelector(".x3wr0uh") !== null) {
-      dir = "out";
-    }
+    const detected = detectDirection(node);
+    if (detected !== null) currentDir = detected;
     const ts_label = findPrecedingTsLabel(node, region);
-    const entry: ThreadMessage = { message_id, dir, text: txt };
+    const entry: ThreadMessage = { message_id, dir: currentDir, text: txt };
     if (ts_label !== undefined) entry.ts_label = ts_label;
     messages.push(entry);
   }
