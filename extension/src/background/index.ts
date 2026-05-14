@@ -193,6 +193,46 @@ log.info("background: module loaded");
 let client: WsClient | null = null;
 let lastState: ConnState = "disconnected";
 
+// Wires up state + message listeners on a fresh WsClient. Centralized so
+// the boot path and rebind_secret path can't drift — previously rebind
+// missed startIdleAlarm/startTabValidator/startReaperAlarm/reconcile and
+// dropped outbound_reply + outbound_comment_reply messages on the floor
+// until the next SW restart.
+function attachClientHandlers(c: WsClient): void {
+  c.onState((s) => {
+    const prev = lastState;
+    lastState = s;
+    if (prev !== "connected" && s === "connected") {
+      log.info("background: ws connected — wiring services");
+      void ensureMainTabs();
+      startTabSupervisor();
+      startIdleAlarm();
+      startTabValidator({ listWorkerTabs, closeWorkerTab });
+      startReaperAlarm();
+      void reconcileFromStorage();
+    }
+  });
+  c.onMessage((m) => {
+    if (m.type === "refresh_request") {
+      log.info("background: refresh_request", { scope: m.scope, thread_key: m.thread_key });
+      void dispatchRefresh(m);
+    } else if (m.type === "outbound_reply") {
+      log.info("background: outbound_reply", {
+        sender_handle: m.sender_handle,
+        text_preview: m.text.slice(0, 40),
+      });
+      void dispatchOutboundReply(m);
+    } else if (m.type === "outbound_comment_reply") {
+      log.info("background: outbound_comment_reply", {
+        meta_post_id: m.meta_post_id,
+        commenter_handle: m.commenter_handle,
+        text_preview: m.text.slice(0, 40),
+      });
+      void dispatchOutboundCommentReply(m);
+    }
+  });
+}
+
 async function boot(): Promise<void> {
   log.info("background: boot start");
   const secret = await getSecret();
@@ -202,42 +242,7 @@ async function boot(): Promise<void> {
   }
   log.info("background: secret bound (length=" + secret.length + ")");
   client = new WsClient(secret);
-  client.onState((s) => {
-    const prev = lastState;
-    lastState = s;
-    if (prev !== "connected" && s === "connected") {
-      log.info("background: ws connected — ensuring main BS tabs");
-      void ensureMainTabs();
-      startTabSupervisor();
-      startIdleAlarm();
-      startTabValidator({ listWorkerTabs, closeWorkerTab });
-      startReaperAlarm();
-      // Re-attach to existing worker tabs from a prior SW lifetime, then
-      // respawn any intended sender whose tab is gone.
-      void reconcileFromStorage();
-    }
-  });
-  client.onMessage((m) => {
-    if (m.type === "refresh_request") {
-      log.info("background: refresh_request", { scope: m.scope, thread_key: m.thread_key });
-      void dispatchRefresh(m);
-    }
-    if (m.type === "outbound_reply") {
-      log.info("background: outbound_reply", {
-        sender_handle: m.sender_handle,
-        text_preview: m.text.slice(0, 40),
-      });
-      void dispatchOutboundReply(m);
-    }
-    if (m.type === "outbound_comment_reply") {
-      log.info("background: outbound_comment_reply", {
-        meta_post_id: m.meta_post_id,
-        commenter_handle: m.commenter_handle,
-        text_preview: m.text.slice(0, 40),
-      });
-      void dispatchOutboundCommentReply(m);
-    }
-  });
+  attachClientHandlers(client);
   client.start();
   log.info("background: ws client started");
 }
@@ -463,24 +468,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       } else if (s) {
         log.info("background: rebind_secret — creating new client");
         client = new WsClient(s);
-        client.onState((next) => {
-          const prev = lastState;
-          lastState = next;
-          if (prev !== "connected" && next === "connected") {
-            log.info("background: ws connected (post-rebind) — ensuring main BS tabs");
-            void ensureMainTabs();
-            startTabSupervisor();
-          }
-        });
-        client.onMessage((m) => {
-          if (m.type === "refresh_request") {
-            log.info("background: refresh_request (post-rebind)", {
-              scope: m.scope,
-              thread_key: m.thread_key,
-            });
-            void dispatchRefresh(m);
-          }
-        });
+        attachClientHandlers(client);
         client.start();
       } else {
         log.warn("background: rebind_secret — no secret in storage");
