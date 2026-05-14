@@ -40,15 +40,11 @@ import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
 import type {
-  HomeSnapshotMsg,
-  InboxListSnapshotMsg,
-  InstagramPostDetailSnapshotMsg,
-  InstagramPostsSnapshotMsg,
   OutboundCommentReplyMsg,
   OutboundReplyMsg,
   RefreshRequestMsg,
   SendResultMsg,
-  ThreadMessagesMsg,
+  WsMessage,
 } from "@personae/extension-bridge";
 
 const INBOX_ALL_URL_PATTERN = "https://business.facebook.com/latest/inbox/all*";
@@ -354,83 +350,50 @@ function reportSendResult(
   client.send(msg);
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  const kind = typeof msg?.kind === "string" ? msg.kind : "<unknown>";
-  log.info("background: runtime.onMessage", { kind, fromTabId: _sender.tab?.id ?? null });
-  if (msg?.kind === "get_state") {
-    sendResponse({ state: lastState });
-    return true;
+// Forward a WS-bound snapshot from a content script through the active
+// client. Returns a response object suitable for sendResponse.
+function forwardWs(
+  type: WsMessage["type"],
+  payload: Record<string, unknown>,
+  extras?: Record<string, unknown>,
+): { ok: true } {
+  if (client) {
+    client.send({ type, ...extras, ...payload } as WsMessage);
+    log.info("background: forwarded " + type);
+  } else {
+    log.warn("background: " + type + " dropped — no WS client");
   }
-  if (msg?.kind === "get_reload_interval") {
-    void getReloadIntervalMinutes().then((minutes) => sendResponse({ minutes }));
-    return true;
-  }
-  if (msg?.kind === "set_reload_interval") {
-    const m = typeof msg.minutes === "number" ? msg.minutes : NaN;
-    void setReloadIntervalMinutes(m).then(() => sendResponse({ ok: true }));
-    return true;
-  }
-  if (msg?.kind === "reload_main_tabs_now") {
-    void reloadMainTabsNow().then((r) => sendResponse(r));
-    return true;
-  }
-  if (msg?.kind === "ensure_main_tabs_now") {
-    void ensureMainTabs().then(() => sendResponse({ ok: true }));
-    return true;
-  }
-  if (msg?.kind === "home_snapshot") {
-    if (client) {
-      const payload = (msg.payload ?? {}) as Record<string, unknown>;
-      client.send({ type: "home_snapshot", ...payload } as HomeSnapshotMsg);
-      log.info("background: forwarded home_snapshot");
-    } else {
-      log.warn("background: home_snapshot dropped — no WS client");
-    }
-    sendResponse({ ok: true });
-    return true;
-  }
-  if (msg?.kind === "instagram_posts_snapshot") {
-    if (client) {
-      const payload = (msg.payload ?? {}) as Record<string, unknown>;
-      client.send({ type: "instagram_posts_snapshot", ...payload } as InstagramPostsSnapshotMsg);
-      log.info("background: forwarded instagram_posts_snapshot", {
-        count: Array.isArray(payload.posts) ? (payload.posts as unknown[]).length : 0,
-      });
-    } else {
-      log.warn("background: instagram_posts_snapshot dropped — no WS client");
-    }
-    sendResponse({ ok: true });
-    return true;
-  }
-  if (msg?.kind === "instagram_post_detail_snapshot") {
-    if (client) {
-      const payload = (msg.payload ?? {}) as Record<string, unknown>;
-      // The payload from the content script is the ScrapedPostDetail shape;
-      // we attach the WS message type and let the schema validator on the
-      // server confirm it.
-      client.send({
-        type: "instagram_post_detail_snapshot",
-        scraped_at: new Date().toISOString(),
-        ...payload,
-      } as InstagramPostDetailSnapshotMsg);
-      log.info("background: forwarded instagram_post_detail_snapshot", {
-        meta_post_id: payload.meta_post_id ?? null,
-        comments: Array.isArray(payload.comments) ? (payload.comments as unknown[]).length : 0,
-      });
-    } else {
-      log.warn("background: instagram_post_detail_snapshot dropped — no WS client");
-    }
-    sendResponse({ ok: true });
-    return true;
-  }
-  if (msg?.kind === "inbox_list_snapshot") {
+  return { ok: true };
+}
+
+type Handler = (
+  msg: { kind: string; [k: string]: unknown },
+  sender: chrome.runtime.MessageSender,
+) => Promise<unknown> | unknown;
+
+const handlers: Record<string, Handler> = {
+  get_state: () => ({ state: lastState }),
+  get_reload_interval: async () => ({ minutes: await getReloadIntervalMinutes() }),
+  set_reload_interval: async (msg) => {
+    const m = typeof msg.minutes === "number" ? msg.minutes : Number.NaN;
+    await setReloadIntervalMinutes(m);
+    return { ok: true };
+  },
+  reload_main_tabs_now: () => reloadMainTabsNow(),
+  ensure_main_tabs_now: async () => {
+    await ensureMainTabs();
+    return { ok: true };
+  },
+  home_snapshot: (msg) => forwardWs("home_snapshot", (msg.payload ?? {}) as Record<string, unknown>),
+  instagram_posts_snapshot: (msg) =>
+    forwardWs("instagram_posts_snapshot", (msg.payload ?? {}) as Record<string, unknown>),
+  instagram_post_detail_snapshot: (msg) =>
+    forwardWs("instagram_post_detail_snapshot", (msg.payload ?? {}) as Record<string, unknown>, {
+      scraped_at: new Date().toISOString(),
+    }),
+  inbox_list_snapshot: (msg) => {
     const payload = (msg.payload ?? {}) as Record<string, unknown>;
-    if (client) {
-      client.send({ type: "inbox_list_snapshot", ...payload } as InboxListSnapshotMsg);
-      log.info("background: forwarded inbox_list_snapshot");
-    } else {
-      log.warn("background: inbox_list_snapshot dropped — no WS client");
-    }
+    forwardWs("inbox_list_snapshot", payload);
     const threads = Array.isArray(payload.threads)
       ? (payload.threads as Array<{ sender_name?: string }>)
       : [];
@@ -438,57 +401,48 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .map((t) => t.sender_name)
       .filter((s): s is string => typeof s === "string" && s.length > 0);
     if (senders.length > 0) void ensureWorkerTabs(senders);
-    sendResponse({ ok: true });
-    return true;
-  }
-  if (msg?.kind === "thread_messages") {
-    if (client) {
-      const payload = (msg.payload ?? {}) as Record<string, unknown>;
-      client.send({ type: "thread_messages", ...payload } as ThreadMessagesMsg);
-      log.info("background: forwarded thread_messages", {
-        count: Array.isArray(payload.messages) ? (payload.messages as unknown[]).length : 0,
-      });
-    } else {
-      log.warn("background: thread_messages dropped — no WS client");
-    }
-    sendResponse({ ok: true });
-    return true;
-  }
-  if (msg?.kind === "thread_activity_ping") {
+    return { ok: true };
+  },
+  thread_messages: (msg) => forwardWs("thread_messages", (msg.payload ?? {}) as Record<string, unknown>),
+  thread_activity_ping: (msg) => {
     const payload = msg.payload as { sender_name?: string } | undefined;
     if (payload?.sender_name) markActivity(payload.sender_name);
-    sendResponse({ ok: true });
-    return true;
-  }
-  if (msg?.kind === "claim_sender") {
-    const tabId = _sender.tab?.id;
-    if (typeof tabId !== "number") {
-      sendResponse({ sender_name: null, reason: "no_tab_id" });
-      return true;
+    return { ok: true };
+  },
+  claim_sender: (_msg, sender) => {
+    const tabId = sender.tab?.id;
+    if (typeof tabId !== "number") return { sender_name: null, reason: "no_tab_id" };
+    return { sender_name: getSenderForTab(tabId), is_worker: isWorkerTab(tabId) };
+  },
+  rebind_secret: async () => {
+    const s = await getSecret();
+    if (s && client) {
+      log.info("background: rebind_secret — updating existing client");
+      client.setSecret(s);
+    } else if (s) {
+      log.info("background: rebind_secret — creating new client");
+      client = new WsClient(s);
+      attachClientHandlers(client);
+      client.start();
+    } else {
+      log.warn("background: rebind_secret — no secret in storage");
     }
-    const sender_name = getSenderForTab(tabId);
-    sendResponse({ sender_name, is_worker: isWorkerTab(tabId) });
-    return true;
-  }
-  if (msg?.kind === "rebind_secret") {
-    void (async () => {
-      const s = await getSecret();
-      if (s && client) {
-        log.info("background: rebind_secret — updating existing client");
-        client.setSecret(s);
-      } else if (s) {
-        log.info("background: rebind_secret — creating new client");
-        client = new WsClient(s);
-        attachClientHandlers(client);
-        client.start();
-      } else {
-        log.warn("background: rebind_secret — no secret in storage");
-      }
-      sendResponse({ ok: true });
-    })();
-    return true;
-  }
-  return false;
+    return { ok: true };
+  },
+};
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const kind = typeof msg?.kind === "string" ? msg.kind : "";
+  const handler = handlers[kind];
+  if (!handler) return false;
+  log.info("background: runtime.onMessage", { kind, fromTabId: sender.tab?.id ?? null });
+  Promise.resolve(handler(msg, sender))
+    .then((resp) => sendResponse(resp))
+    .catch((err) => {
+      log.warn("background: handler threw", { kind, err: String(err) });
+      sendResponse({ ok: false, error: String(err) });
+    });
+  return true; // keep sendResponse channel open for async resolution
 });
 
 const KEEPALIVE_ALARM = "personae-keepalive";
