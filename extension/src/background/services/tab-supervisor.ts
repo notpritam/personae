@@ -49,11 +49,22 @@ interface MainTabDef {
   url: string;
   prefix: string;
   excludePrefix?: string;
+  // Skip tabs whose URL fragment contains this string. Used to keep worker
+  // tabs (which carry `#personae-claim=…`) from being treated as the inbox
+  // monitor — otherwise the supervisor would (a) never open a real monitor
+  // when workers exist, and (b) reload every worker tab on the reload
+  // interval, destroying any in-flight composer state mid-send.
+  excludeHashFragment?: string;
 }
 
 const MAIN_TABS: MainTabDef[] = [
   { label: "home", url: HOME_URL, prefix: HOME_PATH_PREFIX },
-  { label: "inbox", url: INBOX_URL, prefix: INBOX_PATH_PREFIX },
+  {
+    label: "inbox",
+    url: INBOX_URL,
+    prefix: INBOX_PATH_PREFIX,
+    excludeHashFragment: "personae-claim=",
+  },
   {
     label: "comments",
     url: COMMENTS_URL,
@@ -74,8 +85,11 @@ async function findMatchingTabs(def: MainTabDef): Promise<MatchedTab[]> {
     for (const tab of tabs) {
       if (typeof tab.id !== "number" || !tab.url) continue;
       try {
-        const path = new URL(tab.url).pathname;
+        const parsed = new URL(tab.url);
+        const path = parsed.pathname;
+        const hash = parsed.hash;
         if (def.excludePrefix !== undefined && path.startsWith(def.excludePrefix)) continue;
+        if (def.excludeHashFragment !== undefined && hash.includes(def.excludeHashFragment)) continue;
         if (!path.startsWith(def.prefix)) continue;
         out.push({ tabId: tab.id, url: tab.url });
       } catch {
