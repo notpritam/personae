@@ -19,13 +19,11 @@
 // pokes the SW directly so the operator can force a refresh anytime.
 
 import { log } from "../../shared/logger.js";
+import { URLS } from "../config.js";
 
-const HOME_URL =
-  "https://business.facebook.com/latest/home?nav_ref=bm_home_redirect&business_id=2345105089329389&asset_id=1073328389201381";
-const INBOX_URL =
-  "https://business.facebook.com/latest/inbox/all/?business_id=2345105089329389&asset_id=1073328389201381";
-const COMMENTS_URL =
-  "https://business.facebook.com/latest/inbox/instagram?asset_id=1073328389201381&business_id=2345105089329389";
+const HOME_URL = URLS.home;
+const INBOX_URL = URLS.inboxAll;
+const COMMENTS_URL = URLS.inboxInstagramComments;
 
 const HOME_PATH_PREFIX = "/latest/home";
 const INBOX_PATH_PREFIX = "/latest/inbox/all";

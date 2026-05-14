@@ -22,6 +22,7 @@
 
 import { log } from "../../shared/logger.js";
 import { readClaim, writeClaim } from "../../shared/claim.js";
+import { URLS } from "../config.js";
 
 const MAX_WORKER_TABS = 10;
 const IDLE_CLOSE_MS = 5 * 60 * 1000; // 5 min
@@ -29,8 +30,7 @@ const IDLE_CHECK_INTERVAL_MIN = 1; // 60s alarm
 const REAPER_ALARM_MIN = 1; // 60s — also catches missed onRemoved fires
 const RESPAWN_DELAY_MS = 1_000;
 const STORAGE_KEY_INTENDED = "personae:intended_senders";
-const BASE_URL =
-  "https://business.facebook.com/latest/inbox/all/?business_id=2345105089329389&asset_id=1073328389201381";
+const BASE_URL = URLS.inboxAll;
 
 export const THREAD_TAB_IDLE_ALARM = "personae-thread-tab-idle";
 export const WORKER_TAB_REAPER_ALARM = "personae-worker-tab-reaper";
