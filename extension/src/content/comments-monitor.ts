@@ -228,9 +228,19 @@ export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void 
   widget?.setRole("comments_monitor", "scraping every 30min");
   let cancelled = false;
   let interval: ReturnType<typeof setInterval> | null = null;
+  // A single pass through scrapeAllPostDetails can take 5-8s per post and
+  // we cap at 15 posts — easily 60-120s of work on a 60s interval. Without
+  // this guard the next interval fires another tick that races with the
+  // first, clicking different posts simultaneously and corrupting the
+  // selected_item_id state.
+  let tickInFlight = false;
 
   const tick = async (): Promise<void> => {
     if (cancelled) return;
+    if (tickInFlight) {
+      log.info("comments-monitor: skipping tick — previous still running");
+      return;
+    }
     if (!extensionContextAlive()) {
       if (interval !== null) {
         clearInterval(interval);
@@ -240,6 +250,7 @@ export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void 
       log.warn("comments-monitor: extension context invalidated — stopped (reload this tab)");
       return;
     }
+    tickInFlight = true;
     try {
       const rows = scrapePostList();
       widget?.recordActivity("comments_post_list", `${rows.length} posts`);
@@ -255,6 +266,8 @@ export function startCommentsMonitor(widget?: StatusWidget): { stop: () => void 
     } catch (e) {
       log.warn("comments-monitor: tick threw", e);
       widget?.recordError(String(e));
+    } finally {
+      tickInFlight = false;
     }
   };
 

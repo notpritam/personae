@@ -391,6 +391,10 @@ export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
   let interval: ReturnType<typeof setInterval> | null = null;
   let cancelled = false;
   let tickRef: (() => Promise<void>) | null = null;
+  // A tick can stall up to 30s on pollForRow when BS is slow to render the
+  // thread list; the 10s interval would fire another tick on top. Guard
+  // against overlapping scrapes of the same DOM.
+  let tickInFlight = false;
 
   (async (): Promise<void> => {
     let sender_name = readClaimFromHash();
@@ -434,6 +438,11 @@ export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
         log.warn("thread-scraper: extension context invalidated — stopped (reload this tab)");
         return;
       }
+      if (tickInFlight) {
+        log.info("thread-scraper: skipping tick — previous still running");
+        return;
+      }
+      tickInFlight = true;
       try {
         const regionForScroll = document.querySelector<HTMLElement>(
           '[role="region"][aria-label*="Message list"]',
@@ -485,6 +494,8 @@ export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
       } catch (e) {
         log.warn("thread-scraper: pass threw", e);
         widget?.recordError(String(e));
+      } finally {
+        tickInFlight = false;
       }
     };
 
