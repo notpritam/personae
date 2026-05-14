@@ -74,6 +74,19 @@ async function persistIntended(): Promise<void> {
 function addIntended(sender: string): void {
   if (intendedSenders.has(sender)) return;
   intendedSenders.add(sender);
+  // Cap at MAX_WORKER_TABS — otherwise reconcileFromStorage on a future SW
+  // boot would try to respawn more tabs than the LRU allows, and the
+  // eviction picks a tab we just reattached (microseconds-older
+  // lastActivityAt). Drop the oldest intent that has no live tab to keep
+  // the set under cap; live-tab senders are handled by ordinary LRU.
+  if (intendedSenders.size > MAX_WORKER_TABS) {
+    for (const s of Array.from(intendedSenders)) {
+      if (bySender.has(s) || s === sender) continue;
+      intendedSenders.delete(s);
+      log.info("worker-tabs: dropping oldest intent over cap", { sender: s });
+      break;
+    }
+  }
   void persistIntended();
 }
 
@@ -243,6 +256,11 @@ export async function reconcileFromStorage(): Promise<void> {
     return;
   }
   // Re-attach to any matching open tab. Avoids spawning duplicates.
+  // Reattached records get a slightly older lastActivityAt than the
+  // current time so that if eviction ever does run during reconcile, the
+  // freshly-spawned tabs (younger lastActivityAt) get evicted in
+  // preference to the ones the user is presumably still working with.
+  const reattachStamp = Date.now() - 1_000;
   try {
     const tabs = await chrome.tabs.query({
       url: "https://business.facebook.com/latest/inbox/all*",
@@ -253,7 +271,7 @@ export async function reconcileFromStorage(): Promise<void> {
       if (sender === null) continue;
       if (!intendedSenders.has(sender)) continue;
       if (bySender.has(sender)) continue;
-      const rec: WorkerRecord = { tabId: t.id, sender_name: sender, lastActivityAt: Date.now() };
+      const rec: WorkerRecord = { tabId: t.id, sender_name: sender, lastActivityAt: reattachStamp };
       bySender.set(sender, rec);
       byTabId.set(t.id, rec);
       log.info("worker-tabs: reconcile — reattached existing tab", { sender, tabId: t.id });
@@ -261,11 +279,18 @@ export async function reconcileFromStorage(): Promise<void> {
   } catch (err) {
     log.warn("worker-tabs: reconcile — tabs.query failed", { err: String(err) });
   }
-  // Spawn any intended sender we didn't find an open tab for.
+  // Spawn any intended sender we didn't find an open tab for — but stop at
+  // MAX_WORKER_TABS so we never evict what we just reattached.
+  let openCount = bySender.size;
   for (const sender of intendedSenders) {
     if (bySender.has(sender)) continue;
+    if (openCount >= MAX_WORKER_TABS) {
+      log.info("worker-tabs: reconcile — at cap, deferring respawn", { sender });
+      continue;
+    }
     log.info("worker-tabs: reconcile — respawning missing intended tab", { sender });
     await spawnWorkerTab(sender);
+    openCount++;
   }
 }
 
