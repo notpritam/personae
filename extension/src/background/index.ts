@@ -1,12 +1,8 @@
 // extension/src/background/index.ts
-// Thin SW orchestrator. Boots the WS client, then on the connect transition
-// delegates to:
-//   • services/tab-supervisor   — opens BS home + inbox tabs once
-//   • services/worker-tabs      — per-sender worker tab lifecycle + idle close
-//   • services/tab-validator    — verifies each worker tab is on the right thread
-// Runtime onMessage handlers (popup get_state / rebind_secret, scrapers
-// pushing snapshots and pings, content scripts asking claim_sender) live
-// here purely as dispatchers — they delegate to the services.
+// Thin SW orchestrator. Boots the WS client, then on each connect transition
+// wires up the service singletons (tab supervisor, worker-tabs, validator).
+// Runtime message dispatch lives in a handler map; per-message-type business
+// logic lives under ./dispatch/.
 
 import { WsClient } from "./ws-client.js";
 import {
@@ -22,14 +18,10 @@ import {
 import {
   ensureWorkerTabs,
   getSenderForTab,
-  getTabIdForSender,
   isWorkerTab,
-  isWorkerReady,
   markActivity,
   markReady,
   maybeCloseIdle,
-  pinSender,
-  unpinSender,
   startIdleAlarm,
   startReaperAlarm,
   reconcileFromStorage,
@@ -40,152 +32,12 @@ import {
   closeWorkerTab,
 } from "./services/worker-tabs.js";
 import { startTabValidator, TAB_VALIDATOR_ALARM, runValidationPass } from "./services/tab-validator.js";
+import { dispatchRefresh } from "./dispatch/refresh.js";
+import { dispatchOutboundReply, dispatchOutboundCommentReply } from "./dispatch/outbound.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
 import type { ConnState } from "./ws-client.js";
-import type {
-  OutboundCommentReplyMsg,
-  OutboundReplyMsg,
-  RefreshRequestMsg,
-  SendResultMsg,
-  WsMessage,
-} from "@personae/extension-bridge";
-
-const INBOX_ALL_URL_PATTERN = "https://business.facebook.com/latest/inbox/all*";
-
-async function findMonitorTabId(): Promise<number | null> {
-  const tabs = await chrome.tabs.query({ url: INBOX_ALL_URL_PATTERN });
-  const workerTabIds = new Set(listWorkerTabs().map((w) => w.tabId));
-  for (const t of tabs) {
-    if (typeof t.id === "number" && !workerTabIds.has(t.id)) return t.id;
-  }
-  return null;
-}
-
-async function sendRefreshTo(
-  tabId: number,
-  kind: "refresh_now" | "deep_rescrape",
-  extra?: Record<string, unknown>,
-): Promise<void> {
-  try {
-    await chrome.tabs.sendMessage(tabId, { kind, ...extra });
-    log.info("background: sent refresh to tab", { tabId, kind });
-  } catch (err) {
-    log.warn("background: refresh sendMessage failed", { tabId, kind, err: String(err) });
-  }
-}
-
-async function waitForWorkerTab(sender: string, timeoutMs = 15_000): Promise<number | null> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const tabId = getTabIdForSender(sender);
-    if (tabId !== null) return tabId;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  return null;
-}
-
-async function dispatchRefresh(msg: RefreshRequestMsg): Promise<void> {
-  if (msg.scope === "all") {
-    const monitorTabId = await findMonitorTabId();
-    if (monitorTabId !== null) await sendRefreshTo(monitorTabId, "refresh_now");
-    for (const w of listWorkerTabs()) await sendRefreshTo(w.tabId, "refresh_now");
-    return;
-  }
-  if (msg.scope === "thread") {
-    if (msg.thread_key === undefined) {
-      log.warn("background: refresh_request scope=thread without thread_key");
-      return;
-    }
-    const tabId = getTabIdForSender(msg.thread_key);
-    if (tabId !== null) await sendRefreshTo(tabId, "refresh_now");
-    else log.warn("background: no worker tab for refresh_request", { thread_key: msg.thread_key });
-    return;
-  }
-  if (msg.scope === "deep_thread") {
-    if (msg.thread_key === undefined) {
-      log.warn("background: refresh_request scope=deep_thread without thread_key");
-      return;
-    }
-    const sender = msg.thread_key;
-    let tabId = getTabIdForSender(sender);
-    if (tabId === null) {
-      // Worker tab may have been LRU-evicted (or never opened). Spawn one and
-      // give it time to claim + land on the right thread before kicking off
-      // the deep rescrape — otherwise the validator would land on whatever
-      // thread BS happened to last show and validate the wrong person.
-      log.info("background: deep_rescrape spawning worker tab", { sender });
-      await ensureWorkerTabs([sender]);
-      tabId = await waitForWorkerTab(sender);
-      if (tabId === null) {
-        log.warn("background: deep_rescrape — worker tab never registered", { sender });
-        return;
-      }
-      // Extra grace so thread-scraper has time to click the row + mount detail
-      await new Promise((r) => setTimeout(r, 2_500));
-    }
-    await sendRefreshTo(tabId, "deep_rescrape", { expected_sender: sender });
-    return;
-  }
-  if (msg.scope === "comments_inbox") {
-    const tabId = await findCommentsMonitorTabId();
-    if (tabId === null) {
-      log.warn("background: no comments-monitor tab for comments_inbox refresh");
-      return;
-    }
-    try {
-      await chrome.tabs.sendMessage(tabId, { kind: "refresh_comments_inbox" });
-      log.info("background: dispatched refresh_comments_inbox", { tabId });
-    } catch (err) {
-      log.warn("background: refresh_comments_inbox dispatch failed", { err: String(err) });
-    }
-    return;
-  }
-  if (msg.scope === "post" || msg.scope === "deep_post") {
-    if (msg.thread_key === undefined) {
-      log.warn("background: refresh_request scope=post without thread_key");
-      return;
-    }
-    const tabId = await findCommentsMonitorTabId();
-    if (tabId === null) {
-      log.warn("background: no comments-monitor tab for post refresh", { meta_post_id: msg.thread_key });
-      return;
-    }
-    try {
-      await chrome.tabs.sendMessage(tabId, {
-        kind: "refresh_post",
-        meta_post_id: msg.thread_key,
-        deep: msg.scope === "deep_post",
-      });
-      log.info("background: dispatched refresh_post", { tabId, meta_post_id: msg.thread_key });
-    } catch (err) {
-      log.warn("background: refresh_post dispatch failed", { err: String(err) });
-    }
-    return;
-  }
-}
-
-const COMMENTS_INBOX_URL_PATTERN = "https://business.facebook.com/latest/inbox/instagram*";
-
-// Locate the comments-monitor tab. Skip /inbox/instagram_direct (DMs).
-async function findCommentsMonitorTabId(): Promise<number | null> {
-  try {
-    const tabs = await chrome.tabs.query({ url: COMMENTS_INBOX_URL_PATTERN });
-    for (const t of tabs) {
-      if (typeof t.id !== "number" || !t.url) continue;
-      try {
-        const path = new URL(t.url).pathname;
-        if (path.startsWith("/latest/inbox/instagram_direct")) continue;
-        return t.id;
-      } catch {
-        // ignore
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return null;
-}
+import type { WsMessage } from "@personae/extension-bridge";
 
 log.info("background: module loaded");
 
@@ -205,10 +57,7 @@ function bootOnce(): Promise<void> {
 }
 
 // Wires up state + message listeners on a fresh WsClient. Centralized so
-// the boot path and rebind_secret path can't drift — previously rebind
-// missed startIdleAlarm/startTabValidator/startReaperAlarm/reconcile and
-// dropped outbound_reply + outbound_comment_reply messages on the floor
-// until the next SW restart.
+// the boot path and rebind_secret path can't drift.
 function attachClientHandlers(c: WsClient): void {
   c.onState((s) => {
     const prev = lastState;
@@ -232,14 +81,14 @@ function attachClientHandlers(c: WsClient): void {
         sender_handle: m.sender_handle,
         text_preview: m.text.slice(0, 40),
       });
-      void dispatchOutboundReply(m);
+      void dispatchOutboundReply(m, client);
     } else if (m.type === "outbound_comment_reply") {
       log.info("background: outbound_comment_reply", {
         meta_post_id: m.meta_post_id,
         commenter_handle: m.commenter_handle,
         text_preview: m.text.slice(0, 40),
       });
-      void dispatchOutboundCommentReply(m);
+      void dispatchOutboundCommentReply(m, client);
     }
   });
 }
@@ -258,110 +107,7 @@ async function boot(): Promise<void> {
   log.info("background: ws client started");
 }
 
-async function dispatchOutboundReply(m: OutboundReplyMsg): Promise<void> {
-  // Pin the sender so a concurrent dispatch for a DIFFERENT sender can't
-  // LRU-evict the worker tab we're about to send to. Unpin in finally
-  // regardless of outcome.
-  pinSender(m.sender_handle);
-  try {
-    // Ensure a worker tab exists for the recipient (LRU may have evicted it).
-    // ensureWorkerTabs is idempotent — no-op if already open.
-    await ensureWorkerTabs([m.sender_handle]);
-
-    // Wait for the worker tab to register AND signal worker_ready (the
-    // thread-scraper emits this after the detail pane mounts). Previously
-    // we slept a fixed 1500ms after registration — brittle on slow
-    // connections, unnecessary delay on fast ones.
-    let tabId: number | null = null;
-    const deadline = Date.now() + 15_000;
-    while (Date.now() < deadline) {
-      tabId = getTabIdForSender(m.sender_handle);
-      if (tabId !== null && isWorkerReady(m.sender_handle)) break;
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    if (tabId === null) {
-      log.warn("background: outbound_reply — no worker tab for sender", { sender: m.sender_handle });
-      reportSendResult(m.platform, m.sender_handle, false, "no_worker_tab");
-      return;
-    }
-    if (!isWorkerReady(m.sender_handle)) {
-      log.warn("background: outbound_reply — worker tab not ready", { sender: m.sender_handle });
-      // Proceed anyway — the content script will checkOpenThread before typing
-      // and bail with a clear reason if the thread isn't loaded yet.
-    }
-
-    try {
-      const result = (await chrome.tabs.sendMessage(tabId, {
-        kind: "send_reply",
-        text: m.text,
-        expected_sender: m.sender_handle,
-        ...(Array.isArray(m.messages) && m.messages.length > 1 ? { messages: m.messages } : {}),
-        ...(m.mark_done === true ? { mark_done: true } : {}),
-      })) as {
-        ok?: boolean;
-        reason?: string;
-        sent_count?: number;
-        mark_done_clicked?: boolean;
-      };
-      log.info("background: send_reply result", { sender: m.sender_handle, result });
-      reportSendResult(m.platform, m.sender_handle, result?.ok === true, result?.reason);
-      // If we asked for Move-to-Done and the click landed, the conversation is
-      // archived in BS — close the worker tab so the per-sender LRU map drops
-      // it and a future inbound spawns a fresh tab if needed.
-      if (m.mark_done === true && result?.ok === true && result.mark_done_clicked === true) {
-        log.info("background: closing worker tab after mark_done", { tabId, sender: m.sender_handle });
-        await new Promise((r) => setTimeout(r, 600));
-        void closeWorkerTab(tabId);
-      }
-    } catch (e) {
-      log.warn("background: send_reply dispatch failed", e);
-      reportSendResult(m.platform, m.sender_handle, false, e instanceof Error ? e.message : String(e));
-    }
-  } finally {
-    unpinSender(m.sender_handle);
-  }
-}
-
-async function dispatchOutboundCommentReply(m: OutboundCommentReplyMsg): Promise<void> {
-  const tabId = await findCommentsMonitorTabId();
-  if (tabId === null) {
-    log.warn("background: outbound_comment_reply — no comments-monitor tab");
-    reportSendResult("instagram", m.commenter_handle, false, "no_comments_monitor_tab");
-    return;
-  }
-  try {
-    const result = (await chrome.tabs.sendMessage(tabId, {
-      kind: "send_comment_reply",
-      payload: m,
-    })) as { ok?: boolean; reason?: string; sent_count?: number };
-    log.info("background: send_comment_reply result", {
-      meta_post_id: m.meta_post_id,
-      commenter: m.commenter_handle,
-      result,
-    });
-    reportSendResult("instagram", m.commenter_handle, result?.ok === true, result?.reason);
-  } catch (e) {
-    log.warn("background: send_comment_reply dispatch failed", e);
-    reportSendResult("instagram", m.commenter_handle, false, e instanceof Error ? e.message : String(e));
-  }
-}
-
-function reportSendResult(
-  platform: SendResultMsg["platform"],
-  sender_handle: string,
-  ok: boolean,
-  reason?: string,
-): void {
-  if (!client) return;
-  const msg: SendResultMsg = {
-    type: "send_result",
-    platform,
-    sender_handle,
-    ok,
-    ...(reason !== undefined ? { error: reason } : {}),
-  };
-  client.send(msg);
-}
+// ── runtime message dispatch ─────────────────────────────────────────────
 
 // Forward a WS-bound snapshot from a content script through the active
 // client. Returns a response object suitable for sendResponse.
@@ -462,6 +208,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     });
   return true; // keep sendResponse channel open for async resolution
 });
+
+// ── alarms + lifecycle ──────────────────────────────────────────────────
 
 const KEEPALIVE_ALARM = "personae-keepalive";
 
