@@ -41,15 +41,20 @@ export async function verifyEnvelopeBrowser(
   secret: string,
 ): Promise<{ seq: number; payload: WsMessage } | null> {
   if (typeof env?.sig !== "string" || env.sig.length === 0) return null;
-  const parsed = parseMessage(env.payload);
-  if (!parsed.success) return null;
-  // Constant-time compare via SubtleCrypto.verify
-  const canonical = JSON.stringify({ seq: env.seq, payload: parsed.data });
+  // Match server-side semantics (see packages/extension-bridge/src/auth.ts):
+  // compute HMAC over the AS-RECEIVED payload object so wire-order insertion
+  // is preserved. Validating with zod first would yield a schema-ordered
+  // object whose canonical JSON diverges from the server's, producing a
+  // spurious auth_failed kick whenever the server constructs payloads with
+  // optional fields in non-schema order.
+  const canonical = JSON.stringify({ seq: env.seq, payload: env.payload });
   const key = await importKey(secret);
   const sigBytes = hexToBytes(env.sig);
   if (sigBytes === null) return null;
   const ok = await crypto.subtle.verify("HMAC", key, sigBytes, new TextEncoder().encode(canonical));
   if (!ok) return null;
+  const parsed = parseMessage(env.payload);
+  if (!parsed.success) return null;
   return { seq: env.seq, payload: parsed.data };
 }
 
