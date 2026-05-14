@@ -133,11 +133,11 @@ function findPrecedingTsLabel(messageEl: HTMLElement, region: HTMLElement): stri
   // with class x2b8uid (the timestamp section header). Bail at the region root.
   let node: Element | null = messageEl;
   while (node !== null && node !== region) {
-    const sibling = node.previousElementSibling;
-    if (sibling) {
+    const sibling: Element | null = node.previousElementSibling;
+    if (sibling !== null) {
       // Search this subtree (depth-first, rightmost-first) for an x2b8uid label.
       const labelInTree = sibling.querySelector<HTMLElement>(".x2b8uid");
-      if (labelInTree) {
+      if (labelInTree !== null) {
         const span = labelInTree.querySelector<HTMLElement>("span");
         const t = text(span) || text(labelInTree);
         if (t) return t;
@@ -330,20 +330,24 @@ export function scrapeMessages(region: HTMLElement, options?: ScrapeOptions): Th
   // default to "in".
   for (let i = 0; i < dirs.length; i++) {
     if (dirs[i] !== null) continue;
+    let inherited: "in" | "out" | null = null;
     for (let j = i + 1; j < dirs.length; j++) {
-      if (dirs[j] !== null) {
-        dirs[i] = dirs[j];
+      const d = dirs[j];
+      if (d !== null && d !== undefined) {
+        inherited = d;
         break;
       }
     }
-    if (dirs[i] !== null) continue;
-    for (let j = i - 1; j >= 0; j--) {
-      if (dirs[j] !== null) {
-        dirs[i] = dirs[j];
-        break;
+    if (inherited === null) {
+      for (let j = i - 1; j >= 0; j--) {
+        const d = dirs[j];
+        if (d !== null && d !== undefined) {
+          inherited = d;
+          break;
+        }
       }
     }
-    if (dirs[i] === null) dirs[i] = "in";
+    dirs[i] = inherited ?? "in";
   }
 
   const messages: ThreadMessage[] = [];

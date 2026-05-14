@@ -11,8 +11,26 @@ const DOT_GREEN = "#22c55e";
 const DOT_RED = "#ef4444";
 const DOT_GRAY = "#9ca3af";
 
-export type Role = "monitor" | "worker" | "home" | "unknown";
-export type ActivityKind = "inbox_list" | "thread_messages" | "home_snapshot" | "row_click" | "detail_ready";
+export type Role = "monitor" | "worker" | "home" | "comments_monitor" | "unknown";
+export type ActivityKind =
+  | "inbox_list"
+  | "thread_messages"
+  | "home_snapshot"
+  | "row_click"
+  | "detail_ready"
+  | "post_detail"
+  | "post_refresh"
+  | "comments_post_list"
+  | "post_details_starting"
+  | "post_details_done";
+
+// WS-sent activity kinds — recordActivity bumps the pushes counter for these.
+const WS_PUSH_KINDS: ReadonlySet<ActivityKind> = new Set<ActivityKind>([
+  "thread_messages",
+  "inbox_list",
+  "home_snapshot",
+  "post_detail",
+]);
 
 export interface StatusWidget {
   setRole(role: Role, subtitle?: string): void;
@@ -206,10 +224,7 @@ export function mountStatusWidget(): StatusWidget {
     },
     recordActivity(kind, detail): void {
       state.lastActivity = { kind, detail: detail ?? "", at: Date.now() };
-      // Pushes counter increments on the WS-sent kinds.
-      if (kind === "thread_messages" || kind === "inbox_list" || kind === "home_snapshot") {
-        state.totalPushes += 1;
-      }
+      if (WS_PUSH_KINDS.has(kind)) state.totalPushes += 1;
       render();
     },
     recordError(detail): void {
