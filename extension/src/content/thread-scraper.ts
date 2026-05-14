@@ -405,6 +405,9 @@ export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
     }
     log.info("thread-scraper: detail pane ready", { sender_name });
     widget?.recordActivity("detail_ready", sender_name);
+    // Signal the SW so dispatchOutboundReply can stop guessing at a fixed
+    // 1.5s grace period — it waits on this flag instead.
+    void safeSendMessage({ kind: "worker_ready", payload: { sender_name } });
 
     const tick = async (): Promise<void> => {
       // Bail silently if the SW is gone — the tab needs to be reloaded by

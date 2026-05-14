@@ -39,12 +39,21 @@ interface WorkerRecord {
   tabId: number;
   sender_name: string;
   lastActivityAt: number;
+  /** Set when thread-scraper has mounted the detail pane and signalled
+   *  worker_ready. Used by dispatchOutboundReply to skip the brittle
+   *  1.5s "give it time" sleep — we wait on this flag instead. */
+  readyAt: number | null;
 }
 
 const bySender = new Map<string, WorkerRecord>();
 const byTabId = new Map<number, WorkerRecord>();
 const intendedSenders = new Set<string>();
 const deliberatelyClosed = new Set<number>();
+// Pinned senders are skipped during LRU eviction so a burst of operator
+// approvals can't evict each other's in-flight worker tabs. Caller's
+// responsibility to unpin in a finally — leaving a sender pinned forever
+// just prevents eviction; doesn't leak anything else.
+const pinnedSenders = new Set<string>();
 
 export function isWorkerTab(tabId: number): boolean {
   return byTabId.has(tabId);
@@ -62,6 +71,26 @@ export function markActivity(sender_name: string): void {
   const rec = bySender.get(sender_name);
   if (!rec) return;
   rec.lastActivityAt = Date.now();
+}
+
+export function markReady(sender_name: string): void {
+  const rec = bySender.get(sender_name);
+  if (!rec) return;
+  rec.readyAt = Date.now();
+  rec.lastActivityAt = Date.now();
+  log.info("worker-tabs: marked ready", { sender_name, tabId: rec.tabId });
+}
+
+export function isWorkerReady(sender_name: string): boolean {
+  return bySender.get(sender_name)?.readyAt !== null && bySender.get(sender_name)?.readyAt !== undefined;
+}
+
+export function pinSender(sender_name: string): void {
+  pinnedSenders.add(sender_name);
+}
+
+export function unpinSender(sender_name: string): void {
+  pinnedSenders.delete(sender_name);
 }
 
 async function persistIntended(): Promise<void> {
@@ -100,9 +129,16 @@ function evictLruIfNeeded(): void {
   while (bySender.size >= MAX_WORKER_TABS) {
     let oldest: WorkerRecord | null = null;
     for (const rec of bySender.values()) {
+      if (pinnedSenders.has(rec.sender_name)) continue;
       if (oldest === null || rec.lastActivityAt < oldest.lastActivityAt) oldest = rec;
     }
-    if (oldest === null) return;
+    if (oldest === null) {
+      // Every record is pinned. Rather than tear down somebody's in-flight
+      // send, allow the cap to be temporarily exceeded and let the next
+      // unpinned activity clean up.
+      log.warn("worker-tabs: at cap with all senders pinned — allowing overflow");
+      return;
+    }
     log.info("worker-tabs: LRU evicting", { sender_name: oldest.sender_name, tabId: oldest.tabId });
     deliberatelyClosed.add(oldest.tabId);
     dropIntended(oldest.sender_name);
@@ -128,6 +164,7 @@ async function spawnWorkerTab(sender_name: string): Promise<void> {
       tabId: tab.id,
       sender_name,
       lastActivityAt: Date.now(),
+      readyAt: null,
     };
     bySender.set(sender_name, rec);
     byTabId.set(tab.id, rec);
@@ -260,7 +297,12 @@ export async function reconcileFromStorage(): Promise<void> {
       if (sender === null) continue;
       if (!intendedSenders.has(sender)) continue;
       if (bySender.has(sender)) continue;
-      const rec: WorkerRecord = { tabId: t.id, sender_name: sender, lastActivityAt: reattachStamp };
+      const rec: WorkerRecord = {
+        tabId: t.id,
+        sender_name: sender,
+        lastActivityAt: reattachStamp,
+        readyAt: null,
+      };
       bySender.set(sender, rec);
       byTabId.set(t.id, rec);
       log.info("worker-tabs: reconcile — reattached existing tab", { sender, tabId: t.id });
