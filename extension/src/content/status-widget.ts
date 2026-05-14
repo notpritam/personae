@@ -5,6 +5,7 @@
 // total pushes for this tab's lifetime. Polls the SW every 2s for ws state.
 
 import { log } from "../shared/logger.js";
+import { extensionContextAlive } from "../shared/runtime-guard.js";
 
 const WIDGET_ID = "personae-status-widget";
 const DOT_GREEN = "#22c55e";
@@ -194,16 +195,23 @@ export function mountStatusWidget(): StatusWidget {
     document.addEventListener("DOMContentLoaded", onReady);
   }
 
-  // Re-mount watchdog — if BS's SPA wipes our node, re-append.
-  setInterval(() => {
-    if (host && !document.body.contains(host)) {
+  // Re-mount watchdog. BS's SPA can wipe nodes during a route change;
+  // observing document.body for child-list mutations is cheaper than the
+  // previous 5s setInterval poll and reacts instantly.
+  new MutationObserver(() => {
+    if (host !== null && !document.body.contains(host)) {
       log.info("status-widget: re-mounting after SPA wipe");
       build();
     }
-  }, 5_000);
+  }).observe(document.body, { childList: true, subtree: false });
 
-  // Poll SW for WS state every 2s.
-  setInterval(() => {
+  // Poll SW for WS state every 2s. Stops on extension context invalidation
+  // so we don't burn CPU swallowing chrome.runtime errors forever.
+  const statePoll = setInterval(() => {
+    if (!extensionContextAlive()) {
+      clearInterval(statePoll);
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ kind: "get_state" }, (resp: { state?: string } | undefined) => {
         if (resp && typeof resp.state === "string") {
