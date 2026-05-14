@@ -192,6 +192,18 @@ log.info("background: module loaded");
 
 let client: WsClient | null = null;
 let lastState: ConnState = "disconnected";
+// Guards against the SW firing onStartup + onInstalled + module top-level
+// in quick succession on fresh install, each starting its own boot() and
+// each creating a parallel WsClient.
+let bootPromise: Promise<void> | null = null;
+function bootOnce(): Promise<void> {
+  if (bootPromise !== null) return bootPromise;
+  bootPromise = boot().catch((e) => {
+    log.warn("background: boot failed", e);
+    bootPromise = null; // allow retry on next trigger
+  });
+  return bootPromise;
+}
 
 // Wires up state + message listeners on a fresh WsClient. Centralized so
 // the boot path and rebind_secret path can't drift — previously rebind
@@ -502,7 +514,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "personae-keepalive") return;
   log.info("background: keepalive port connected", { senderTabId: port.sender?.tab?.id });
-  if (!client) void boot();
+  if (!client) void bootOnce();
   port.onDisconnect.addListener(() => {
     log.info("background: keepalive port disconnected", { senderTabId: port.sender?.tab?.id });
   });
@@ -511,13 +523,13 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.runtime.onStartup.addListener(() => {
   log.info("background: runtime.onStartup");
   void scheduleAlarms();
-  void boot();
+  void bootOnce();
 });
 
 chrome.runtime.onInstalled.addListener(() => {
   log.info("background: runtime.onInstalled");
   void scheduleAlarms();
-  void boot();
+  void bootOnce();
 });
 
 async function scheduleAlarms(): Promise<void> {
@@ -529,7 +541,7 @@ async function ensureConnected(): Promise<void> {
   log.info("background: ensureConnected check", { hasClient: client !== null, state: lastState });
   if (!client) {
     log.info("background: ensureConnected — no client, booting");
-    await boot();
+    await bootOnce();
     return;
   }
   if (lastState !== "connected" && lastState !== "connecting") {
@@ -539,4 +551,4 @@ async function ensureConnected(): Promise<void> {
 }
 
 void scheduleAlarms();
-void boot();
+void bootOnce();
