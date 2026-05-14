@@ -8,19 +8,10 @@
 // batches of 5) lands in P2.
 
 import { log } from "../shared/logger.js";
+import { sleep, text } from "../shared/dom.js";
+import { extensionContextAlive, safeSendMessage } from "../shared/runtime-guard.js";
 import type { StatusWidget } from "./status-widget.js";
 import { scrapeCurrentPostDetail, waitForDetailView } from "./comment-scraper.js";
-
-// Self-test for orphaned content scripts (after extension reload, old tabs
-// hold a stale chrome.runtime). Each module duplicates this — they're
-// independently invalidated and can't import across the boundary safely.
-function extensionContextAlive(): boolean {
-  try {
-    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
-  } catch {
-    return false;
-  }
-}
 
 // TEMP: 60s while we exercise the pipeline end-to-end. Will bump back to
 // the planned 30min once we've watched a full pass land cleanly.
@@ -41,10 +32,6 @@ interface PostListRow {
   last_activity_utime?: number;
   last_activity_text?: string;
   thumbnail_url?: string;
-}
-
-function text(el: Element | null | undefined): string {
-  return el?.textContent?.trim() ?? "";
 }
 
 function extractRow(node: HTMLElement): PostListRow | null {
@@ -104,16 +91,9 @@ async function pushSnapshot(rows: PostListRow[]): Promise<void> {
     scraped_at: new Date().toISOString(),
     posts: rows,
   };
-  try {
-    await chrome.runtime.sendMessage({ kind: "instagram_posts_snapshot", payload });
-    log.info("comments-monitor: snapshot pushed", { count: rows.length });
-  } catch (e) {
-    log.warn("comments-monitor: push failed", e);
-  }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
+  const result = await safeSendMessage({ kind: "instagram_posts_snapshot", payload });
+  if (result === null) log.warn("comments-monitor: push failed (context invalidated or SW unreachable)");
+  else log.info("comments-monitor: snapshot pushed", { count: rows.length });
 }
 
 // Wait for location.search.selected_item_id to change to a different value
@@ -171,11 +151,8 @@ async function scrapeAllPostDetails(widget?: StatusWidget): Promise<number> {
       }
       const enriched = rowThumbnailUrl !== undefined ? { ...detail, thumbnail_url: rowThumbnailUrl } : detail;
       widget?.recordActivity("post_detail", `${detail.comments.length}c · ${detail.caption.slice(0, 30)}`);
-      try {
-        await chrome.runtime.sendMessage({ kind: "instagram_post_detail_snapshot", payload: enriched });
-      } catch (e) {
-        log.warn("comments-monitor: detail push failed", e);
-      }
+      const sent = await safeSendMessage({ kind: "instagram_post_detail_snapshot", payload: enriched });
+      if (sent === null) log.warn("comments-monitor: detail push failed");
       scraped++;
     } catch (e) {
       log.warn("comments-monitor: row scrape threw", { idx: i, err: String(e) });
@@ -212,14 +189,14 @@ async function refreshSinglePost(metaPostId: string, widget?: StatusWidget): Pro
     return;
   }
   widget?.recordActivity("post_refresh", `${result.comments.length}c · ${result.caption.slice(0, 30)}`);
-  try {
-    await chrome.runtime.sendMessage({ kind: "instagram_post_detail_snapshot", payload: result });
+  const sent = await safeSendMessage({ kind: "instagram_post_detail_snapshot", payload: result });
+  if (sent === null) {
+    log.warn("comments-monitor: refresh push failed");
+  } else {
     log.info("comments-monitor: refresh pushed", {
       meta_post_id: metaPostId,
       comments: result.comments.length,
     });
-  } catch (e) {
-    log.warn("comments-monitor: refresh push failed", e);
   }
 }
 

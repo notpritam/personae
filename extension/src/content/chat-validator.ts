@@ -12,6 +12,8 @@
 // this module is imported from business-suite.ts (worker role only).
 
 import { log } from "../shared/logger.js";
+import { sleep } from "../shared/dom.js";
+import { safeSendMessage } from "../shared/runtime-guard.js";
 import {
   scrapeHeader,
   scrapeMessages,
@@ -25,10 +27,6 @@ const TOP_WAIT_MS = 1_500;
 const BOTTOM_WAIT_MS = 500;
 const MAX_TOP_SCROLLS = 6;
 const MAX_STABLE_PASSES = 2;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function findRegion(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="region"][aria-label*="Message list"]');
@@ -117,8 +115,8 @@ async function deepRescrape(
     participant: header.participant_name,
     count: all.length,
   });
-  void chrome.runtime.sendMessage({ kind: "thread_messages", payload });
-  void chrome.runtime.sendMessage({
+  void safeSendMessage({ kind: "thread_messages", payload });
+  void safeSendMessage({
     kind: "thread_activity_ping",
     payload: { sender_name: header.participant_name },
   });

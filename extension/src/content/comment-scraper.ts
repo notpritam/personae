@@ -7,6 +7,7 @@
 // is invoked from there after the monitor clicks each post row.
 
 import { log } from "../shared/logger.js";
+import { sleep, text } from "../shared/dom.js";
 
 const DETAIL_VIEW_SELECTOR = '[data-pagelet="BizP13NInboxIGPostDetailView"]';
 const DETAIL_HEADER_SELECTOR = '[data-pagelet="BizInboxDetailViewHeaderSectionWrapper"]';
@@ -39,14 +40,6 @@ export interface ScrapedPostDetail {
   owner_handle?: string;
   comments: ScrapedCommentEntry[];
   exhaustive: boolean;
-}
-
-function text(el: Element | null | undefined): string {
-  return el?.textContent?.trim() ?? "";
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }
 
 // Pull selected_item_id from the current URL — Meta updates this query

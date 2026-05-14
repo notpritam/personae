@@ -11,6 +11,7 @@
 // forward send_result back to the WS server.
 
 import { log } from "../shared/logger.js";
+import { sleep } from "../shared/dom.js";
 import { scrapeHeader } from "./thread-scraper.js";
 
 const EDITOR_SELECTOR = '[role="textbox"][contenteditable="true"][aria-placeholder*="Reply"]';
@@ -18,10 +19,6 @@ const SUBMIT_SELECTOR = '[aria-label="Submit"][role="button"]';
 // "Move to Done" is the green tick in the BS detail-view header that
 // archives the conversation. data-surface ends with header_done_button.
 const DONE_BUTTON_SELECTOR = '[data-surface$="header_done_button"][role="button"]';
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 function findEditor(): HTMLElement | null {
   return document.querySelector<HTMLElement>(EDITOR_SELECTOR);
@@ -148,7 +145,9 @@ async function performSend(
   // mid-burst aborts cleanly with a partial-count.
   const sequence: string[] =
     Array.isArray(payload.messages) && payload.messages.length > 1 ? payload.messages : [payload.text];
-  if (sequence.length === 0 || sequence.every((s) => s.trim().length === 0)) {
+  // Array.every returns true for an empty array, so this single check covers
+  // both "no fragments" and "fragments are all whitespace".
+  if (sequence.every((s) => s.trim().length === 0)) {
     return { ok: false, reason: "empty_payload" };
   }
 

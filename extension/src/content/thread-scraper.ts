@@ -7,6 +7,8 @@
 // the SW's idle clock fresh.
 
 import { log } from "../shared/logger.js";
+import { sleep, text } from "../shared/dom.js";
+import { extensionContextAlive, safeSendMessage } from "../shared/runtime-guard.js";
 import type { StatusWidget } from "./status-widget.js";
 
 const SCRAPE_INTERVAL_MS = 10_000;
@@ -68,14 +70,6 @@ async function askSwForClaim(): Promise<string | null> {
     log.warn("thread-scraper: claim_sender query failed", err);
     return null;
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function text(el: Element | null | undefined): string {
-  return el?.textContent?.trim() ?? "";
 }
 
 async function pollForRow(sender_name: string): Promise<HTMLElement | null> {
@@ -379,17 +373,6 @@ export interface ThreadScraperHandle {
   triggerTick: () => void;
 }
 
-// Same as the version in business-suite.ts — duplicated here so a tab that
-// orphaned its content script can self-cancel without importing from a
-// neighbouring module (every file is independently invalidated).
-function extensionContextAlive(): boolean {
-  try {
-    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
-  } catch {
-    return false;
-  }
-}
-
 export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
   log.info("thread-scraper: started");
   let interval: ReturnType<typeof setInterval> | null = null;
@@ -492,8 +475,8 @@ export function startThreadScraper(widget?: StatusWidget): ThreadScraperHandle {
           sender_name,
           messages: messages.length,
         });
-        void chrome.runtime.sendMessage({ kind: "thread_messages", payload });
-        void chrome.runtime.sendMessage({ kind: "thread_activity_ping", payload: { sender_name } });
+        void safeSendMessage({ kind: "thread_messages", payload });
+        void safeSendMessage({ kind: "thread_activity_ping", payload: { sender_name } });
         widget?.recordActivity("thread_messages", `${messages.length} msgs · ${sender_name}`);
       } catch (e) {
         log.warn("thread-scraper: pass threw", e);

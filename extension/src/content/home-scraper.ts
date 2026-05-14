@@ -4,6 +4,8 @@
 // a typed home_snapshot via runtime message to the SW which forwards over WS.
 
 import { log } from "../shared/logger.js";
+import { text } from "../shared/dom.js";
+import { extensionContextAlive, safeSendMessage } from "../shared/runtime-guard.js";
 import type { StatusWidget } from "./status-widget.js";
 
 const SCRAPE_INTERVAL_MS = 60_000;
@@ -48,14 +50,6 @@ export interface HomeSnapshot {
   recent_posts: HomeRecentPost[];
 }
 
-function extensionContextAlive(): boolean {
-  try {
-    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
-  } catch {
-    return false;
-  }
-}
-
 export function startHomeScraper(widget?: StatusWidget): () => void {
   log.info("home-scraper: started");
   let id: ReturnType<typeof setInterval> | null = null;
@@ -80,7 +74,7 @@ export function startHomeScraper(widget?: StatusWidget): () => void {
         comment_rows: snap.todos.comments.length,
         recent_posts: snap.recent_posts.length,
       });
-      void chrome.runtime.sendMessage({ kind: "home_snapshot", payload: snap });
+      void safeSendMessage({ kind: "home_snapshot", payload: snap });
       widget?.recordActivity(
         "home_snapshot",
         `followers ${snap.insights.followers} · posts ${snap.recent_posts.length} · todos ${snap.todos.unread_comments_total}`,
@@ -96,10 +90,6 @@ export function startHomeScraper(widget?: StatusWidget): () => void {
     clearTimeout(first);
     if (id !== null) clearInterval(id);
   };
-}
-
-function text(el: Element | null | undefined): string {
-  return el?.textContent?.trim() ?? "";
 }
 
 function scrapeHome(): HomeSnapshot | null {

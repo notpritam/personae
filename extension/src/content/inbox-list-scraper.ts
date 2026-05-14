@@ -9,6 +9,8 @@
 // SW thread-tab manager keys worker tabs off this same value.
 
 import { log } from "../shared/logger.js";
+import { text } from "../shared/dom.js";
+import { extensionContextAlive, safeSendMessage } from "../shared/runtime-guard.js";
 import type { StatusWidget } from "./status-widget.js";
 
 const FIRST_SCRAPE_DELAY_MS = 5_000;
@@ -34,14 +36,6 @@ export interface InboxListScraperHandle {
   triggerTick: () => void;
 }
 
-function extensionContextAlive(): boolean {
-  try {
-    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
-  } catch {
-    return false;
-  }
-}
-
 export function startInboxListScraper(widget?: StatusWidget): InboxListScraperHandle {
   log.info("inbox-list-scraper: started");
   let id: ReturnType<typeof setInterval> | null = null;
@@ -61,7 +55,7 @@ export function startInboxListScraper(widget?: StatusWidget): InboxListScraperHa
         return;
       }
       log.info("inbox-list-scraper: snapshot", { threads: snap.threads.length });
-      void chrome.runtime.sendMessage({ kind: "inbox_list_snapshot", payload: snap });
+      void safeSendMessage({ kind: "inbox_list_snapshot", payload: snap });
       widget?.recordActivity("inbox_list", `${snap.threads.length} threads`);
     } catch (e) {
       log.warn("inbox-list-scraper: pass threw", e);
@@ -77,10 +71,6 @@ export function startInboxListScraper(widget?: StatusWidget): InboxListScraperHa
     },
     triggerTick: tick,
   };
-}
-
-function text(el: Element | null | undefined): string {
-  return el?.textContent?.trim() ?? "";
 }
 
 function scrapeInboxList(): InboxListSnapshot | null {

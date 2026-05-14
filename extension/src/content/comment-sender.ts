@@ -14,14 +14,8 @@
 // Reports back via send_result so the server marks status=sent for real.
 
 import { log } from "../shared/logger.js";
-
-function extensionContextAlive(): boolean {
-  try {
-    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
-  } catch {
-    return false;
-  }
-}
+import { sleep, text } from "../shared/dom.js";
+import { extensionContextAlive } from "../shared/runtime-guard.js";
 
 const DETAIL_VIEW_SELECTOR = '[data-pagelet="BizP13NInboxIGPostDetailView"]';
 const COMMENT_ROW_SELECTOR = `${DETAIL_VIEW_SELECTOR} .x78zum5.x2lwn1j.xeuugli.x1ybmbna`;
@@ -30,16 +24,8 @@ const COMMENT_TEXTAREA_SELECTOR = `${DETAIL_VIEW_SELECTOR} textarea[placeholder*
 // signal that the auto-mention has hydrated and we can safely type.
 const REPLYING_TO_BANNER_TEXT_RE = /^Replying to @/i;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 function burstDelayMs(): number {
   return 1200 + Math.floor(Math.random() * 1600);
-}
-
-function text(el: Element | null | undefined): string {
-  return el?.textContent?.trim() ?? "";
 }
 
 function readMetaPostIdFromUrl(): string | null {

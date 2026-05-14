@@ -2,6 +2,7 @@
 // Minimal content script — keepalive + page-specific scrapers + status widget.
 
 import { log } from "../shared/logger.js";
+import { extensionContextAlive } from "../shared/runtime-guard.js";
 import { startHomeScraper } from "./home-scraper.js";
 import { startInboxListScraper, type InboxListScraperHandle } from "./inbox-list-scraper.js";
 import { startThreadScraper, type ThreadScraperHandle } from "./thread-scraper.js";
@@ -26,19 +27,6 @@ function bootWorker(widget: ReturnType<typeof mountStatusWidget>, sender_name: s
 }
 
 const KEEPALIVE_PORT = "personae-keepalive";
-
-// True when the content script can still talk to its SW. When the extension
-// is reloaded/upgraded, old content scripts in already-open tabs are
-// orphaned — chrome.runtime.id becomes undefined and EVERY chrome.* call
-// throws "Extension context invalidated". Without this guard we'd spam the
-// console and burn CPU retrying every 500ms forever.
-function extensionContextAlive(): boolean {
-  try {
-    return typeof chrome !== "undefined" && chrome.runtime?.id !== undefined;
-  } catch {
-    return false;
-  }
-}
 
 let keepaliveAbandoned = false;
 
@@ -71,8 +59,6 @@ function openKeepalive(): void {
     setTimeout(openKeepalive, 1500);
   }
 }
-
-export { extensionContextAlive };
 
 openKeepalive();
 
