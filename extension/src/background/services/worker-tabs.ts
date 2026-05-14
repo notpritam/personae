@@ -21,6 +21,7 @@
 //     that doesn't have a live tab.
 
 import { log } from "../../shared/logger.js";
+import { readClaim, writeClaim } from "../../shared/claim.js";
 
 const MAX_WORKER_TABS = 10;
 const IDLE_CLOSE_MS = 5 * 60 * 1000; // 5 min
@@ -112,7 +113,7 @@ function evictLruIfNeeded(): void {
 }
 
 function workerUrl(sender_name: string): string {
-  return `${BASE_URL}#personae-claim=${encodeURIComponent(sender_name)}`;
+  return writeClaim(BASE_URL, sender_name);
 }
 
 async function spawnWorkerTab(sender_name: string): Promise<void> {
@@ -222,18 +223,6 @@ export async function closeWorkerTab(tabId: number): Promise<void> {
   }
 }
 
-// Pulls the personae-claim hash off a BS-inbox tab URL. Returns null if the
-// URL doesn't carry one.
-function readClaimFromUrl(url: string): string | null {
-  const m = /(?:#|&)personae-claim=([^&]+)/.exec(url);
-  if (!m || !m[1]) return null;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Run once at SW boot. Reads persisted intendedSenders from chrome.storage,
  * scans existing BS-inbox tabs and re-attaches by claim hash, then spawns a
@@ -267,7 +256,7 @@ export async function reconcileFromStorage(): Promise<void> {
     });
     for (const t of tabs) {
       if (typeof t.id !== "number" || !t.url) continue;
-      const sender = readClaimFromUrl(t.url);
+      const sender = readClaim(t.url);
       if (sender === null) continue;
       if (!intendedSenders.has(sender)) continue;
       if (bySender.has(sender)) continue;

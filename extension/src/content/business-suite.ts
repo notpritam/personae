@@ -3,6 +3,7 @@
 
 import { log } from "../shared/logger.js";
 import { extensionContextAlive } from "../shared/runtime-guard.js";
+import { readClaim } from "../shared/claim.js";
 import { startHomeScraper } from "./home-scraper.js";
 import { startInboxListScraper, type InboxListScraperHandle } from "./inbox-list-scraper.js";
 import { startThreadScraper, type ThreadScraperHandle } from "./thread-scraper.js";
@@ -89,11 +90,10 @@ if (location.pathname.startsWith("/latest/inbox/all")) {
     search: location.search,
   });
 
-  const hashClaimMatch = /(?:^|&|#)personae-claim=([^&]+)/.exec(location.hash || "");
-  if (hashClaimMatch && hashClaimMatch[1]) {
-    const sender_name = decodeURIComponent(hashClaimMatch[1]);
-    log.info("content: worker tab (hash claim) — starting thread scraper", { sender_name });
-    bootWorker(widget, sender_name);
+  const hashClaim = readClaim(location.hash || "");
+  if (hashClaim !== null) {
+    log.info("content: worker tab (hash claim) — starting thread scraper", { sender_name: hashClaim });
+    bootWorker(widget, hashClaim);
   } else {
     chrome.runtime.sendMessage(
       { kind: "claim_sender" },

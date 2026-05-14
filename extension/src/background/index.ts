@@ -13,7 +13,6 @@ import {
   ensureMainTabs,
   getReloadIntervalMinutes,
   maybeReloadMainTabs,
-  openBusinessSuiteTabs,
   reloadMainTabsNow,
   setReloadIntervalMinutes,
   startTabSupervisor,

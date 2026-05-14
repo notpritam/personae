@@ -214,8 +214,3 @@ export function startTabSupervisor(): void {
     reload_check_min: RELOAD_ALARM_MIN,
   });
 }
-
-/** Back-compat shim for callers still importing the old API. */
-export async function openBusinessSuiteTabs(): Promise<void> {
-  await ensureMainTabs();
-}

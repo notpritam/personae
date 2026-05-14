@@ -9,6 +9,7 @@
 import { log } from "../shared/logger.js";
 import { sleep, text } from "../shared/dom.js";
 import { extensionContextAlive, safeSendMessage } from "../shared/runtime-guard.js";
+import { readClaim } from "../shared/claim.js";
 import type { StatusWidget } from "./status-widget.js";
 
 const SCRAPE_INTERVAL_MS = 10_000;
@@ -50,14 +51,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 function readClaimFromHash(): string | null {
-  const hash = location.hash || "";
-  const m = /(?:^|&|#)personae-claim=([^&]+)/.exec(hash);
-  if (!m || !m[1]) return null;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
+  return readClaim(location.hash || "");
 }
 
 async function askSwForClaim(): Promise<string | null> {
