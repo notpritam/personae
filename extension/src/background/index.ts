@@ -36,6 +36,7 @@ import { dispatchRefresh } from "./dispatch/refresh.js";
 import { dispatchOutboundReply, dispatchOutboundCommentReply } from "./dispatch/outbound.js";
 import { getSecret } from "../shared/storage.js";
 import { log } from "../shared/logger.js";
+import { parseMessage } from "@personae/extension-bridge";
 import type { ConnState } from "./ws-client.js";
 import type { WsMessage } from "@personae/extension-bridge";
 
@@ -110,18 +111,29 @@ async function boot(): Promise<void> {
 // ── runtime message dispatch ─────────────────────────────────────────────
 
 // Forward a WS-bound snapshot from a content script through the active
-// client. Returns a response object suitable for sendResponse.
+// client. Validates the payload against the wire schema before sending —
+// previously we'd cast and send blindly, letting the server kick us off
+// the socket if the shape was off. Now invalid payloads are dropped with
+// a clear reason in the response so the content script knows.
 function forwardWs(
   type: WsMessage["type"],
   payload: Record<string, unknown>,
   extras?: Record<string, unknown>,
-): { ok: true } {
-  if (client) {
-    client.send({ type, ...extras, ...payload } as WsMessage);
-    log.info("background: forwarded " + type);
-  } else {
+): { ok: boolean; reason?: string } {
+  if (!client) {
     log.warn("background: " + type + " dropped — no WS client");
+    return { ok: true }; // not a payload error; just no transport
   }
+  const candidate = { type, ...extras, ...payload };
+  const parsed = parseMessage(candidate);
+  if (!parsed.success) {
+    log.warn("background: " + type + " failed schema validation", {
+      issues: parsed.error.issues.slice(0, 5),
+    });
+    return { ok: false, reason: "invalid_payload" };
+  }
+  client.send(parsed.data);
+  log.info("background: forwarded " + type);
   return { ok: true };
 }
 
